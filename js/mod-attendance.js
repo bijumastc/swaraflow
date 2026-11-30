@@ -1,0 +1,391 @@
+/* SwaraFlow — attendance, taken live during the roll call.
+ *
+ * The teacher calls the roll as they always have. The microphone stays open
+ * for the whole thing, and the moment a number is spoken that student is
+ * marked and their name is read back. Hearing "Parvathy M" when you meant
+ * roll fifty is how a misheard number gets caught — while the student is
+ * still sitting in front of you.
+ *
+ * Nothing here waits for a batch, and nothing is summarised as a count. The
+ * list on screen is roll numbers and names, because that is what a teacher
+ * checks against the room.
+ */
+
+var ModAttendance = (function () {
+  'use strict';
+
+  var $ = UI.$;
+  var session = { absent: [], late: [] };
+  var changed = {};
+  var mic = null;
+  var lastTouched = null;     // roll most recently acted on, for the banner
+
+  function cls() { return SwaraData.getClass(App.classId()); }
+
+  function statusOf(roll) {
+    if (session.absent.indexOf(roll) !== -1) { return 'absent'; }
+    if (session.late.indexOf(roll) !== -1) { return 'late'; }
+    return 'present';
+  }
+
+  function nameOf(roll) {
+    var c = cls();
+    if (!c) { return ''; }
+    for (var i = 0; i < c.students.length; i++) {
+      if (c.students[i].roll === roll) { return c.students[i].name; }
+    }
+    return '';
+  }
+
+  /* ---------- rendering ---------- */
+
+  function renderGrid() {
+    var c = cls();
+    var g = $('att-grid');
+    g.innerHTML = '';
+    if (!c) { return; }
+
+    c.students.forEach(function (s) {
+      var status = statusOf(s.roll);
+      var b = document.createElement('button');
+      b.className = 'student ' + status + (changed[s.roll] ? ' just-changed' : '');
+      b.setAttribute('aria-label', 'Roll ' + s.roll + ', ' + s.name + ', ' + status);
+      b.innerHTML = '<span class="roll">' + s.roll + '</span>' +
+                    '<span class="name">' + UI.escapeHtml(s.name) + '</span>';
+      b.addEventListener('click', function () { cycle(s.roll); });
+      g.appendChild(b);
+    });
+    changed = {};
+  }
+
+  /* The absentee list, by roll and name. Not a count: a teacher checks this
+     against faces, and "3 absent" cannot be checked against anything. */
+  function renderList() {
+    var c = cls();
+    if (!c) { return; }
+    var total = c.students.length;
+    var box = $('att-list');
+
+    $('att-tally').innerHTML = '<b>' + (total - session.absent.length) +
+      '</b> of ' + total + ' present';
+
+    if (!session.absent.length && !session.late.length) {
+      box.innerHTML = '<div class="empty-state">Start the microphone and call ' +
+        'the roll. Say a number when nobody answers.</div>';
+      return;
+    }
+
+    box.innerHTML = '';
+    session.absent.forEach(function (roll) {
+      var row = document.createElement('div');
+      row.className = 'called absent' + (lastTouched === roll ? ' latest' : '');
+      row.innerHTML =
+        '<span class="called-roll">' + roll + '</span>' +
+        '<span class="called-name">' + UI.escapeHtml(nameOf(roll)) + '</span>' +
+        '<span class="called-tag">Absent</span>';
+
+      var undo = document.createElement('button');
+      undo.className = 'btn btn-ghost btn-sm';
+      undo.textContent = 'Present';
+      undo.addEventListener('click', function () {
+        markPresent([roll]);
+        renderGrid(); renderList();
+      });
+      row.appendChild(undo);
+      box.appendChild(row);
+    });
+
+    session.late.forEach(function (roll) {
+      var row = document.createElement('div');
+      row.className = 'called late' + (lastTouched === roll ? ' latest' : '');
+      row.innerHTML =
+        '<span class="called-roll">' + roll + '</span>' +
+        '<span class="called-name">' + UI.escapeHtml(nameOf(roll)) + '</span>' +
+        '<span class="called-tag">Late</span>';
+      box.appendChild(row);
+    });
+  }
+
+  function renderRisk() {
+    var id = App.classId();
+    var at = SwaraData.atRisk(id);
+    var t = SwaraData.threshold();
+    $('att-risk-count').textContent = String(at.length);
+    $('att-risk-count').className = 'pill' + (at.length ? ' on' : '');
+
+    var box = $('att-risk');
+    if (!SwaraData.sessionsFor(id).length) {
+      box.innerHTML = '<div class="empty-state">Once a few classes are saved, ' +
+        'students drifting below the bar appear here.</div>';
+      return;
+    }
+    if (!at.length) {
+      box.innerHTML = '<div class="empty-state">Everyone is above ' + t + '%.</div>';
+      return;
+    }
+    box.innerHTML = '';
+    at.slice(0, 8).forEach(function (s) {
+      var below = s.percent < t;
+      var row = document.createElement('div');
+      row.className = 'risk ' + (below ? 'below' : 'near');
+      row.innerHTML =
+        '<div class="who"><b>' + s.roll + '. ' + UI.escapeHtml(s.name) + '</b>' +
+        '<span>' + s.attended + ' of ' + s.total + ' classes' +
+        (below ? ' — below the ' + t + '% bar' : ' — close to the bar') +
+        '</span></div><div class="bar"><i style="width:' + s.percent +
+        '%"></i></div><div class="pct">' + s.percent + '%</div>';
+      box.appendChild(row);
+    });
+  }
+
+  function render() {
+    var c = cls();
+    if (!c) { return; }
+    $('att-class').textContent = c.programme + ' S' + c.semester + ' · ' + c.paper;
+    var dayMode = SwaraData.attendanceMode() === 'day';
+    $('att-period').textContent = dayMode
+      ? 'Today'
+      : 'Period ' + App.period();
+
+    /* Marking the same sitting twice would count as two classes in the
+       denominator, so say so before it happens rather than after. */
+    var already = SwaraData.existingSession(c.id, App.period());
+    UI.notice($('att-already'), 'warn', already
+      ? 'This class is already marked ' + (dayMode ? 'for today' : 'for period ' +
+        App.period() + ' today') + ' — ' + already.absent.length +
+        ' absent. Saving again <b>replaces</b> that record rather than adding ' +
+        'a second one.'
+      : '');
+    renderGrid();
+    renderList();
+    renderRisk();
+  }
+
+  /* ---------- changing it ---------- */
+
+  function markAbsent(rolls) {
+    var added = [];
+    rolls.forEach(function (r) {
+      var i = session.late.indexOf(r);
+      if (i !== -1) { session.late.splice(i, 1); }
+      if (session.absent.indexOf(r) === -1) {
+        session.absent.push(r);
+        changed[r] = true;
+        added.push(r);
+      }
+    });
+    session.absent.sort(function (a, b) { return a - b; });
+    return added;
+  }
+
+  function markPresent(rolls) {
+    var removed = [];
+    rolls.forEach(function (r) {
+      var a = session.absent.indexOf(r);
+      if (a !== -1) { session.absent.splice(a, 1); changed[r] = true; removed.push(r); }
+      var l = session.late.indexOf(r);
+      if (l !== -1) { session.late.splice(l, 1); changed[r] = true; removed.push(r); }
+    });
+    return removed;
+  }
+
+  function markLate(rolls) {
+    var added = [];
+    rolls.forEach(function (r) {
+      var a = session.absent.indexOf(r);
+      if (a !== -1) { session.absent.splice(a, 1); }
+      if (session.late.indexOf(r) === -1) {
+        session.late.push(r); changed[r] = true; added.push(r);
+      }
+    });
+    session.late.sort(function (a, b) { return a - b; });
+    return added;
+  }
+
+  function cycle(roll) {
+    var s = statusOf(roll);
+    if (s === 'present') { markAbsent([roll]); }
+    else if (s === 'absent') { markLate([roll]); }
+    else { markPresent([roll]); }
+    lastTouched = roll;
+    renderGrid();
+    renderList();
+  }
+
+  /* ---------- a phrase, the moment it is spoken ---------- */
+
+  /* Called once per completed phrase while the microphone is open. One
+     number or several — the handling is the same, which is why calling the
+     roll and reading a list both work without a mode switch. */
+  function handle(text) {
+    if (!text || !text.trim()) { return; }
+    var id = App.classId();
+    var r = SwaraParse.parse(text, {
+      maxRoll: SwaraData.maxRoll(id),
+      lookupName: function (q) { return SwaraData.byName(id, q); }
+    });
+
+    var touched = [];
+    var verb = '';
+
+    switch (r.action) {
+      case 'clear':
+        clearSession();
+        UI.speakQueued('Cleared.');
+        return;
+
+      case 'confirm':
+        save();
+        return;
+
+      case 'reject':
+        UI.notice($('att-note'), 'info',
+          'Tell me the correction — “twenty three is present”.');
+        return;
+
+      case 'remove':
+        touched = markPresent(r.rolls);
+        verb = 'present';
+        break;
+
+      case 'late':
+        touched = markLate(r.rolls);
+        verb = 'late';
+        break;
+
+      case 'list':
+      case 'add':
+        touched = markAbsent(r.rolls);
+        verb = 'absent';
+        break;
+
+      default:
+        UI.notice($('att-note'), 'warn',
+          'I did not catch a roll number there. Say the number again.');
+        return;
+    }
+
+    /* Say the name back. This is the confirmation that matters: the number
+       could have been misheard, but a name that does not match the empty
+       chair is obvious at once. */
+    touched.forEach(function (roll) {
+      var name = nameOf(roll);
+      UI.speakQueued(name ? roll + ', ' + name : String(roll));
+    });
+
+    /* Already on the list: say so rather than passing over it in silence,
+       or the teacher assumes it did not register and repeats it. */
+    if (!touched.length && r.rolls.length) {
+      var already = r.rolls.filter(function (x) { return statusOf(x) !== 'present'; });
+      if (already.length === r.rolls.length) {
+        UI.speakQueued(r.rolls[0] + ', already ' + statusOf(r.rolls[0]));
+      }
+    }
+
+    if (touched.length) { lastTouched = touched[touched.length - 1]; }
+    problems(r, verb);
+    renderGrid();
+    renderList();
+  }
+
+  /* Only the things speech cannot resolve are written on screen. The spoken
+     name already covers a misheard digit, so no banner for that. */
+  function problems(r) {
+    var bits = [];
+
+    if (r.outOfRange.length) {
+      bits.push('There is no roll <b>' + r.outOfRange.join(', ') +
+                '</b> in this class, so it was ignored.');
+    }
+    var amb = r.names.filter(function (n) { return n.matches.length > 1; });
+    if (amb.length) {
+      bits.push(amb.map(function (n) {
+        return 'More than one student matches <b>' + UI.escapeHtml(n.text) + '</b>: ' +
+          n.matches.map(function (m) { return m.roll + '. ' + UI.escapeHtml(m.name); })
+            .join(', ') + '. Say the roll number instead.';
+      }).join(' '));
+    }
+    if (r.confusable.length) {
+      bits.push(r.confusable.map(function (c) {
+        return 'If <b>' + nameOf(c.value) + '</b> is not who you meant, say “' +
+               c.value + ' is present, ' + c.alt + ' is absent”.';
+      }).join(' '));
+    }
+    UI.notice($('att-warn'), 'warn', bits.join(' '));
+  }
+
+  /* ---------- saving ---------- */
+
+  function save() {
+    var c = cls();
+    if (!c) { return; }
+    if (mic && mic.owns()) { mic.stop(); }
+
+    var result = SwaraData.recordSession(c.id, App.period(),
+                                         session.absent, session.late);
+    var n = session.absent.length;
+    var dayMode = SwaraData.attendanceMode() === 'day';
+    UI.speakQueued('Saved. ' + (c.students.length - n) + ' present.');
+    UI.notice($('att-note'), 'info',
+      (result.replaced ? 'Replaced the earlier record — ' : 'Saved — ') +
+      (c.students.length - n) + ' present, ' + n + ' absent' +
+      (dayMode ? ' today' : ', period ' + App.period()) +
+      '. Send it to the portal from the button above the grid.');
+
+    session = { absent: [], late: [] };
+    lastTouched = null;
+    UI.notice($('att-warn'), 'warn', '');
+    if (mic) { mic.clear(); }
+    render();
+  }
+
+  function clearSession() {
+    session = { absent: [], late: [] };
+    lastTouched = null;
+    UI.notice($('att-warn'), 'warn', '');
+    UI.notice($('att-note'), 'info', '');
+    if (mic) { mic.clear(); }
+    render();
+  }
+
+  /* ---------- wiring ---------- */
+
+  function init() {
+    mic = UI.micController({
+      button: $('att-mic'), label: $('att-mic-label'), meter: $('att-meter'),
+      transcript: $('att-transcript'), note: $('att-note'),
+      hint: 'say the roll number of anyone who does not answer',
+      /* Acting per phrase is what makes this a roll call rather than a form.
+         onFinal stays empty so nothing is applied a second time on stop. */
+      onPhrase: handle,
+      onFinal: function () {}
+    });
+
+    $('att-save').addEventListener('click', save);
+    $('att-clear').addEventListener('click', clearSession);
+    $('att-export').addEventListener('click', function () {
+      App.go('export', { shape: 'session-column' });
+    });
+    $('att-manual').addEventListener('keydown', function (e) {
+      if (e.key !== 'Enter') { return; }
+      e.preventDefault();
+      var v = this.value.trim();
+      if (!v) { return; }
+      handle(v);
+      this.value = '';
+    });
+  }
+
+  /* The export screen needs something to show whether or not save was pressed. */
+  function lastOrCurrent() {
+    if (session.absent.length || session.late.length) {
+      return { absent: session.absent.slice(), late: session.late.slice(),
+               date: new Date().toISOString().slice(0, 10), period: App.period() };
+    }
+    var all = SwaraData.sessionsFor(App.classId());
+    return all.length ? all[all.length - 1]
+                      : { absent: [], late: [], date: '', period: App.period() };
+  }
+
+  return { init: init, render: render, current: lastOrCurrent };
+})();

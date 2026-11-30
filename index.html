@@ -1,0 +1,519 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SwaraFlow — the voice register for college teachers</title>
+<meta name="description" content="Attendance, marks, class notes and messages for Indian college teachers — all by voice, hung off your timetable. Runs in the browser, no API key.">
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+
+<div class="print-head" id="print-head"></div>
+
+<header class="masthead">
+  <button class="crest" id="btn-home" aria-label="Home">
+    <span class="crest-img" id="crest-img" aria-hidden="true">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"
+           stroke-linecap="round" stroke-linejoin="round">
+        <path d="M4 12v-2M8 12V7M12 12V4M16 12V8M20 12v-3"/>
+        <path d="M3 16h18"/><path d="M7 20h10"/>
+      </svg>
+    </span>
+    <span class="crest-text">
+      <span class="crest-college" id="crest-college">SwaraFlow</span>
+      <span class="crest-sub" id="crest-sub">The voice register</span>
+    </span>
+  </button>
+
+  <div class="spacer"></div>
+
+  <span class="pill ghost-sm" id="source-pill">Browser speech</span>
+
+  <button class="menu-btn" id="btn-menu" aria-expanded="false" aria-haspopup="true"
+          aria-label="Open menu">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+         stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
+    <span>Menu</span>
+  </button>
+</header>
+
+<!-- the one dropdown that holds everything -->
+<div class="menu-backdrop hidden" id="menu-backdrop"></div>
+<nav class="menu hidden" id="menu" aria-label="Main menu">
+  <div class="menu-head">
+    <span id="menu-class">Pick a class</span>
+    <button class="btn btn-ghost btn-sm" id="menu-close">Close</button>
+  </div>
+  <div class="menu-section">
+    <span class="menu-label">Class</span>
+    <select id="menu-class-picker"></select>
+  </div>
+  <div class="menu-section">
+    <span class="menu-label">Record</span>
+    <div class="menu-items" id="menu-items"></div>
+  </div>
+  <div class="menu-foot">
+    <button class="btn btn-sm" id="btn-settings">Settings</button>
+    <span class="menu-ver">SwaraFlow</span>
+  </div>
+</nav>
+
+<!-- ======================= HOME ======================= -->
+<main class="view" id="view-home">
+  <div class="wrap narrow">
+
+    <section class="now-card" id="now-card"></section>
+
+    <section class="quick" id="quick"></section>
+
+    <details class="more" id="more">
+      <summary>
+        <span>Everything else</span>
+        <span class="more-hint">marks, class log, messages, portal export</span>
+      </summary>
+      <div class="tiles" id="tiles"></div>
+    </details>
+
+    <section class="panel">
+      <div class="panel-head">
+        <h2 id="today-label">Today</h2>
+        <div class="spacer"></div>
+        <span class="mic-sub hide-xs">Tap a period to switch class</span>
+      </div>
+      <div class="panel-body">
+        <div class="timetable" id="timetable"></div>
+      </div>
+    </section>
+
+  </div>
+</main>
+
+<!-- ======================= ATTENDANCE ======================= -->
+<main class="view hidden" id="view-attendance">
+  <div class="wrap">
+    <div class="crumb"><button class="btn btn-ghost btn-sm back">← Home</button>
+      <span id="att-class"></span></div>
+
+    <div class="layout">
+      <div>
+        <div class="panel">
+          <div class="panel-head"><h2>Call the roll</h2>
+            <div class="spacer"></div>
+            <span class="pill" id="att-period"></span></div>
+          <div class="panel-body">
+            <div id="env-note"></div>
+            <div id="att-already"></div>
+            <div class="mic-wrap">
+              <button class="mic" id="att-mic" aria-label="Start speaking">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+                     stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3z"/>
+                  <path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" y1="19" x2="12" y2="22"/>
+                </svg>
+              </button>
+              <div>
+                <div class="mic-label" id="att-mic-label">Tap to speak</div>
+                <div class="mic-sub">Leave it on and call the roll — say a number when nobody answers</div>
+              </div>
+              <div class="spacer" style="flex:1"></div>
+              <div class="meter" id="att-meter" aria-hidden="true">
+                <i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+            </div>
+            <div class="transcript" id="att-transcript"
+                 data-placeholder="What you say appears here…"></div>
+            <div class="hint">No microphone? Type a roll number and press Enter.
+              <input type="text" id="att-manual" class="manual-input"
+                     placeholder="12" autocomplete="off"></div>
+            <div id="att-note"></div>
+          </div>
+        </div>
+
+        <div class="panel readback-panel">
+          <div class="panel-head"><h2>Called absent</h2>
+            <div class="spacer"></div>
+            <span class="tally" id="att-tally"></span></div>
+          <div class="panel-body">
+            <div class="called-list" id="att-list"></div>
+            <div id="att-warn"></div>
+            <div class="btn-row" style="margin-top:12px">
+              <button class="btn btn-primary" id="att-save">Save attendance</button>
+              <button class="btn" id="att-clear">Clear</button>
+              <div class="spacer" style="flex:1"></div>
+              <span class="mic-sub">Or say “done” to save</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="panel">
+          <div class="panel-head"><h2>At risk of losing their exam</h2>
+            <div class="spacer"></div><span class="pill" id="att-risk-count">0</span></div>
+          <div class="panel-body"><div id="att-risk"></div></div>
+        </div>
+      </div>
+
+      <div>
+        <div class="panel">
+          <div class="panel-head"><h2>The class</h2>
+            <div class="spacer"></div>
+            <button class="btn btn-sm" id="att-export">Send to portal</button></div>
+          <div class="panel-body">
+            <div class="legend">
+              <span><i class="sw present"></i> Present</span>
+              <span><i class="sw absent"></i> Absent</span>
+              <span><i class="sw late"></i> Late</span>
+              <span class="legend-hint">Tap a student to change them</span>
+            </div>
+            <div class="grid" id="att-grid"></div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</main>
+
+<!-- ======================= MARKS ======================= -->
+<main class="view hidden" id="view-marks">
+  <div class="wrap">
+    <div class="crumb"><button class="btn btn-ghost btn-sm back">← Home</button>
+      <span id="mk-class"></span></div>
+
+    <div class="layout">
+      <div>
+        <div class="panel">
+          <div class="panel-head"><h2 id="mk-title">Mark entry</h2>
+            <div class="spacer"></div>
+            <button class="btn btn-sm" id="mk-new">New sheet</button></div>
+          <div class="panel-body">
+            <div class="now-student" id="mk-now"></div>
+            <div class="mic-wrap" style="margin-top:14px">
+              <button class="mic" id="mk-mic" aria-label="Start speaking">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+                     stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3z"/>
+                  <path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" y1="19" x2="12" y2="22"/>
+                </svg>
+              </button>
+              <div>
+                <div class="mic-label" id="mk-mic-label">Tap to speak</div>
+                <div class="mic-sub">Read the mark off each script: “eighteen”, “absent”, “next”</div>
+              </div>
+              <div class="spacer" style="flex:1"></div>
+              <div class="meter" id="mk-meter" aria-hidden="true">
+                <i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+            </div>
+            <div class="transcript" id="mk-transcript" data-placeholder="…"></div>
+            <div class="hint">Or type a mark and press Enter.
+              <input type="text" id="mk-manual" class="manual-input"
+                     placeholder="18" autocomplete="off"></div>
+            <div id="mk-note"></div>
+            <div class="btn-row" style="margin-top:14px">
+              <button class="btn" id="mk-back">← Previous</button>
+              <button class="btn" id="mk-skip">Skip</button>
+              <button class="btn" id="mk-absent">Mark absent</button>
+              <div class="spacer" style="flex:1"></div>
+              <button class="btn btn-primary" id="mk-export">Send to portal</button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div>
+        <div class="panel">
+          <div class="panel-head"><h2>Marks so far</h2>
+            <div class="spacer"></div><span class="tally" id="mk-tally"></span></div>
+          <div class="panel-body"><div class="grid" id="mk-grid"></div></div>
+        </div>
+      </div>
+    </div>
+  </div>
+</main>
+
+<!-- ======================= CLASS LOG ======================= -->
+<main class="view hidden" id="view-log">
+  <div class="wrap">
+    <div class="crumb"><button class="btn btn-ghost btn-sm back">← Home</button>
+      <span id="lg-class"></span></div>
+
+    <div class="layout">
+      <div>
+        <div class="panel">
+          <div class="panel-head"><h2>Speak it in</h2>
+            <div class="spacer"></div>
+            <div class="seg" id="lg-kind">
+              <button class="seg-btn is-on" data-kind="plan">Lesson plan</button>
+              <button class="seg-btn" data-kind="covered">What I covered</button>
+              <button class="seg-btn" data-kind="assignment">Assignment</button>
+            </div></div>
+          <div class="panel-body">
+            <p class="prompt" id="lg-prompt"></p>
+            <div class="example" id="lg-example"></div>
+            <div class="mic-wrap">
+              <button class="mic" id="lg-mic" aria-label="Start speaking">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+                     stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3z"/>
+                  <path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" y1="19" x2="12" y2="22"/>
+                </svg>
+              </button>
+              <div>
+                <div class="mic-label" id="lg-mic-label">Tap to speak</div>
+                <div class="mic-sub">Two sentences is plenty</div>
+              </div>
+              <div class="spacer" style="flex:1"></div>
+              <div class="meter" id="lg-meter" aria-hidden="true">
+                <i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+            </div>
+            <div class="transcript editable" id="lg-transcript"
+                 data-placeholder="Speak, or type here…" contenteditable="true"></div>
+            <div class="btn-row" style="margin-top:12px">
+              <button class="btn btn-primary" id="lg-save">Save to this class</button>
+              <button class="btn" id="lg-clear">Clear</button>
+            </div>
+            <div id="lg-note"></div>
+          </div>
+        </div>
+      </div>
+
+      <div>
+        <div class="panel">
+          <div class="panel-head"><h2>This class so far</h2>
+            <div class="spacer"></div><span class="pill" id="lg-count">0</span></div>
+          <div class="panel-body"><div id="lg-list"></div></div>
+        </div>
+      </div>
+    </div>
+  </div>
+</main>
+
+<!-- ======================= MESSAGES ======================= -->
+<main class="view hidden" id="view-messages">
+  <div class="wrap">
+    <div class="crumb"><button class="btn btn-ghost btn-sm back">← Home</button>
+      <span id="ms-class"></span></div>
+
+    <div class="layout">
+      <div>
+        <div class="panel">
+          <div class="panel-head"><h2>Message to the class group</h2>
+            <div class="spacer"></div>
+            <button class="btn btn-sm" id="ms-rebuild">Rebuild from today</button></div>
+          <div class="panel-body">
+            <p class="mic-sub" style="margin-bottom:10px">Built from what you
+              recorded today. Edit it, then copy it into the WhatsApp group.</p>
+            <div class="transcript editable" id="ms-group" contenteditable="true"
+                 data-placeholder="Nothing recorded for this class yet."></div>
+            <div class="btn-row" style="margin-top:12px">
+              <button class="btn btn-primary" id="ms-copy-group">Copy message</button>
+              <a class="btn" id="ms-wa-group" target="_blank" rel="noopener">Open WhatsApp</a>
+            </div>
+          </div>
+        </div>
+
+        <div class="panel">
+          <div class="panel-head"><h2>Notes to parents</h2>
+            <div class="spacer"></div>
+            <span class="pill" id="ms-parent-count">0</span></div>
+          <div class="panel-body">
+            <p class="mic-sub" style="margin-bottom:10px">One short note per
+              student who is below the attendance bar or struggling in the last
+              test. Each is written out in full — nothing is sent automatically.</p>
+            <div id="ms-parents"></div>
+          </div>
+        </div>
+      </div>
+
+      <div>
+        <div class="panel">
+          <div class="panel-head"><h2>What goes into the message</h2></div>
+          <div class="panel-body"><div id="ms-sources"></div></div>
+        </div>
+      </div>
+    </div>
+  </div>
+</main>
+
+<!-- ======================= EXPORT ======================= -->
+<main class="view hidden" id="view-export">
+  <div class="wrap">
+    <div class="crumb"><button class="btn btn-ghost btn-sm back">← Home</button>
+      <span id="ex-class"></span></div>
+
+    <div class="panel">
+      <div class="panel-head"><h2>Send to the college portal</h2>
+        <div class="spacer"></div>
+        <span class="mic-sub">SwaraFlow captures. The portal stays the record.</span></div>
+      <div class="panel-body">
+        <div class="export-layout">
+          <div>
+            <div class="field">
+              <label for="ex-adapter">What does your college run?</label>
+              <select id="ex-adapter"></select>
+              <div class="hint" id="ex-adapter-note"></div>
+            </div>
+
+            <div class="field hidden" id="ex-header-field">
+              <label for="ex-header-row">Paste the header row from your portal</label>
+              <textarea id="ex-header-row" rows="2"
+                placeholder="Sl No, Admission No, Student Name, Status"></textarea>
+              <div class="hint">Download one empty sheet from your portal, copy
+                its first row, and paste it here. SwaraFlow will produce those
+                columns, in that order.</div>
+              <div class="mapping" id="ex-mapping"></div>
+            </div>
+
+            <div class="field" id="ex-shape-field">
+              <label for="ex-shape">What the portal wants</label>
+              <select id="ex-shape"></select>
+              <div class="hint" id="ex-shape-note"></div>
+            </div>
+
+            <div class="field" id="ex-id-field">
+              <label for="ex-id">Which identifier does it key on?</label>
+              <select id="ex-id">
+                <option value="roll">Class roll number</option>
+                <option value="admission">College admission number</option>
+                <option value="register">University register number</option>
+              </select>
+            </div>
+            <div class="grid2">
+              <div class="field">
+                <label for="ex-codes">Present / absent written as</label>
+                <select id="ex-codes"></select>
+              </div>
+              <div class="field">
+                <label for="ex-delim">Separator</label>
+                <select id="ex-delim"></select>
+              </div>
+            </div>
+            <div class="field">
+              <label for="ex-date">Date format</label>
+              <select id="ex-date">
+                <option value="iso">2026-11-27</option>
+                <option value="dmy">27/11/2026</option>
+                <option value="short">27/11</option>
+              </select>
+            </div>
+            <div class="checks">
+              <label><input type="checkbox" id="ex-header" checked> Include a header row</label>
+              <label><input type="checkbox" id="ex-roll" checked> Include roll numbers</label>
+              <label><input type="checkbox" id="ex-name" checked> Include names</label>
+              <label><input type="checkbox" id="ex-late" checked> Count late as present</label>
+            </div>
+          </div>
+
+          <div class="preview-col">
+            <div class="panel-head" style="padding-left:0;padding-right:0">
+              <h2>Preview</h2><div class="spacer"></div>
+              <span class="mic-sub" id="ex-rows"></span>
+            </div>
+            <pre class="preview" id="ex-preview"></pre>
+            <div class="btn-row" style="margin-top:12px">
+              <button class="btn btn-primary" id="ex-copy">Copy for pasting</button>
+              <button class="btn" id="ex-download">Download file</button>
+            </div>
+            <div class="note note-info" style="margin-top:12px">
+              For a portal that is a grid on a web page: choose the column
+              shape and <b>Tab</b>, press Copy, click the portal's first cell
+              and paste. The whole column fills in one action.
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</main>
+
+<!-- ======================= SETTINGS ======================= -->
+<dialog id="settings">
+  <div class="panel-head"><h2>Settings</h2><div class="spacer"></div>
+    <button class="btn btn-sm" id="btn-close-settings">Close</button></div>
+  <div class="panel-body">
+    <div class="field">
+      <label for="set-college">College</label>
+      <input type="text" id="set-college" autocomplete="off">
+    </div>
+
+    <div class="field">
+      <label for="set-teacher">Your name</label>
+      <input type="text" id="set-teacher" autocomplete="off"
+             placeholder="Shown on parent notes">
+    </div>
+
+    <div class="field">
+      <label>College emblem</label>
+      <div class="emblem-row">
+        <span class="emblem-preview" id="emblem-preview"></span>
+        <div>
+          <input type="file" id="set-emblem" accept="image/*" class="file-input">
+          <button class="btn btn-sm" id="btn-emblem-clear">Remove</button>
+          <div class="hint">A small PNG or JPG. It stays in this browser and
+            appears on the header and on printed pages.</div>
+        </div>
+      </div>
+    </div>
+    <div class="field">
+      <label for="set-class">Class list to edit</label>
+      <select id="set-class"></select>
+    </div>
+    <div class="field">
+      <label for="set-roster">Students, one per line</label>
+      <textarea id="set-roster" placeholder="1 Aravind M&#10;2 Anjali S"></textarea>
+      <div class="hint">Replacing a list clears that class's attendance history.</div>
+    </div>
+    <div class="field">
+      <label for="set-mode">How often is attendance taken?</label>
+      <select id="set-mode">
+        <option value="period">Every period — a record per class hour</option>
+        <option value="day">Once a day — one record per day</option>
+      </select>
+      <div class="hint">Most Kerala degree colleges mark every period, because
+        the 75% bar is worked out per paper. Choose once a day if your college
+        takes a single roll call. Either way, marking the same sitting twice
+        replaces the record instead of counting it twice.</div>
+    </div>
+
+    <div class="grid2">
+      <div class="field">
+        <label for="set-threshold">Minimum attendance (%)</label>
+        <input type="text" id="set-threshold" autocomplete="off">
+      </div>
+      <div class="field">
+        <label for="set-lang">Speech language</label>
+        <select id="set-lang">
+          <option value="en-IN">English (India)</option>
+          <option value="ml-IN">Malayalam</option>
+        </select>
+      </div>
+    </div>
+    <div class="field">
+      <label for="set-wispr">Wispr Flow API key (optional)</label>
+      <input type="password" id="set-wispr" placeholder="Leave empty to use browser speech"
+             autocomplete="off">
+      <div class="hint">The app works without this. With a key, the same audio
+        also goes to Wispr Flow, which is better on Indian accents and on
+        numbers read quickly. The key stays in this tab — never saved or committed.</div>
+    </div>
+    <div class="note note-info">Everything stays in this browser. No server,
+      no account, no student data on anyone else's machine.</div>
+    <div class="btn-row">
+      <button class="btn btn-primary" id="btn-save-settings">Save</button>
+      <button class="btn" id="btn-reset">Reset to demo college</button>
+    </div>
+  </div>
+</dialog>
+
+<script src="js/data.js"></script>
+<script src="js/parse.js"></script>
+<script src="js/export.js"></script>
+<script src="js/adapters.js"></script>
+<script src="js/speech.js"></script>
+<script src="js/ui.js"></script>
+<script src="js/mod-attendance.js"></script>
+<script src="js/mod-marks.js"></script>
+<script src="js/mod-log.js"></script>
+<script src="js/mod-messages.js"></script>
+<script src="js/mod-export.js"></script>
+<script src="js/app.js"></script>
+</body>
+</html>

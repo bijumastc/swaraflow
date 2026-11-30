@@ -1,0 +1,604 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>SwaraFlow — attendance by voice</title>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Source+Serif+4:opsz,wght@8..60,400;8..60,600&display=swap" rel="stylesheet">
+<style>
+  :root{
+    --ink:#0b1430; --ink-2:#2a3a63; --ink-3:#6b7a9c; --faint:#9aa6c0;
+    --line:#dde3ef; --paper:#f6f8fc;
+    --brand:#1f3fa8; --brand-2:#4f7bf0; --brand-wash:#eaf0ff;
+    --red:#c81e1e; --red-wash:#fde8e8;
+    --green:#15803d; --green-wash:#dcfce7;
+    --amber:#b45309; --amber-wash:#fef3c7;
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  body{font-family:Inter,system-ui,sans-serif;color:var(--ink);
+       -webkit-font-smoothing:antialiased;background:#8894b0}
+
+  .slide{
+    width:13.333in;height:7.5in;background:#fff;position:relative;
+    padding:0.62in 0.78in;display:flex;flex-direction:column;overflow:hidden;
+    page-break-after:always;break-after:page;margin:0 auto 14px;
+  }
+  .slide:last-child{page-break-after:auto;break-after:auto}
+
+  /* chrome */
+  .rule{position:absolute;left:0;top:0;width:100%;height:5px;
+        background:linear-gradient(90deg,var(--brand) 0%,var(--brand-2) 55%,#8fb0ff 100%)}
+  .num{position:absolute;right:.62in;bottom:.42in;font-size:11.5px;color:var(--faint);
+       font-variant-numeric:tabular-nums;letter-spacing:.04em}
+  .foot{position:absolute;left:.78in;bottom:.42in;font-size:11.5px;color:var(--faint);
+        letter-spacing:.04em}
+
+  .eyebrow{font-size:12px;font-weight:700;letter-spacing:.14em;text-transform:uppercase;
+           color:var(--brand);margin-bottom:12px}
+  h1{font-size:54px;line-height:1.05;letter-spacing:-.025em;font-weight:800}
+  h2{font-size:36px;line-height:1.12;letter-spacing:-.022em;font-weight:750;margin-bottom:16px}
+  h3{font-size:19px;font-weight:700;letter-spacing:-.01em;margin-bottom:5px}
+  p{font-size:17px;line-height:1.55;color:var(--ink-2)}
+  .lead{font-size:21px;line-height:1.5;color:var(--ink-2);max-width:9.2in}
+  .small{font-size:14px;color:var(--ink-3);line-height:1.5}
+  .tiny{font-size:12.5px;color:var(--faint);line-height:1.45}
+  b,strong{color:var(--ink);font-weight:700}
+  .spacer{flex:1}
+
+  /* title slide */
+  .title-slide{background:var(--ink);color:#fff;justify-content:center}
+  .title-slide h1{font-size:74px;color:#fff}
+  .title-slide .sub{font-size:26px;color:#aebbd8;margin-top:18px;font-weight:400}
+  .title-slide .meta{font-size:14px;color:#6b7a9c;margin-top:0;letter-spacing:.05em}
+  .title-slide .rule{height:6px}
+  .quote-say{font-family:"Source Serif 4",Georgia,serif;font-size:34px;color:#fff;
+             background:rgba(255,255,255,.07);border-left:4px solid var(--brand-2);
+             padding:18px 28px;border-radius:0 10px 10px 0;align-self:flex-start;
+             margin-top:34px}
+
+  /* layout helpers */
+  .cols{display:flex;gap:30px;flex:1;min-height:0}
+  .col{flex:1;min-width:0;display:flex;flex-direction:column}
+  .grid2{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+  .grid3{display:grid;grid-template-columns:repeat(3,1fr);gap:16px}
+  .grid4{display:grid;grid-template-columns:repeat(4,1fr);gap:13px}
+
+  .card{background:var(--paper);border:1px solid var(--line);border-radius:12px;padding:18px 20px}
+  .card.brand{background:var(--brand-wash);border-color:#c9d8ff}
+  .card.red{background:var(--red-wash);border-color:#f8c6c6}
+  .card.green{background:var(--green-wash);border-color:#b7f0c9}
+  .card.amber{background:var(--amber-wash);border-color:#fbdc8a}
+  .card .k{font-size:38px;font-weight:800;letter-spacing:-.03em;line-height:1}
+  .card .k.sm{font-size:30px}
+  .card .lbl{font-size:13.5px;color:var(--ink-3);margin-top:7px;line-height:1.4}
+
+  ul{list-style:none}
+  li{font-size:16.5px;line-height:1.5;color:var(--ink-2);padding-left:22px;position:relative;
+     margin-bottom:11px}
+  li::before{content:"";position:absolute;left:0;top:9px;width:7px;height:7px;border-radius:2px;
+             background:var(--brand-2)}
+  li b{color:var(--ink)}
+
+  table{width:100%;border-collapse:collapse;font-size:15px}
+  th{text-align:left;font-size:11.5px;text-transform:uppercase;letter-spacing:.09em;
+     color:var(--ink-3);font-weight:700;padding:0 12px 9px;border-bottom:1.5px solid var(--line)}
+  td{padding:11px 12px;border-bottom:1px solid var(--line);color:var(--ink-2);vertical-align:top}
+  td:first-child,th:first-child{padding-left:0}
+  td b{color:var(--ink)}
+
+  .tag{display:inline-block;font-size:11px;font-weight:700;letter-spacing:.07em;
+       text-transform:uppercase;padding:3px 9px;border-radius:999px}
+  .tag.ok{background:var(--green-wash);color:var(--green)}
+  .tag.warn{background:var(--amber-wash);color:var(--amber)}
+  .tag.no{background:var(--red-wash);color:var(--red)}
+
+  /* the before/after bars */
+  .vs{display:flex;flex-direction:column;gap:14px;margin-top:6px}
+  .vs-row{display:flex;align-items:center;gap:14px}
+  .vs-lbl{width:1.5in;font-size:14px;font-weight:700;flex:0 0 auto}
+  .vs-bar{height:40px;border-radius:7px;display:flex;align-items:center;padding:0 14px;
+          font-size:14px;font-weight:700;color:#fff;white-space:nowrap}
+  .vs-bar.old{background:var(--red);width:100%}
+  .vs-bar.new{background:var(--green);width:13%}
+
+  /* mini class grid illustration */
+  .mini{display:grid;grid-template-columns:repeat(10,1fr);gap:4px;margin-top:4px}
+  .mini i{aspect-ratio:1;border-radius:3px;background:var(--green-wash);
+          border:1px solid #b7f0c9;display:block}
+  .mini i.a{background:var(--red-wash);border-color:#f8c6c6}
+
+  /* roadmap */
+  .road{display:flex;gap:0;margin-top:8px}
+  .road-step{flex:1;position:relative;padding:0 14px}
+  .road-step:first-child{padding-left:0}
+  .road-step .dot{width:13px;height:13px;border-radius:50%;background:var(--brand);
+                  margin-bottom:12px;position:relative;z-index:2}
+  .road-step .line{position:absolute;left:0;top:6px;height:2px;background:var(--line);
+                   width:100%;z-index:1}
+  .road-step:first-child .line{left:6px}
+  .road-step .when{font-size:11.5px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;
+                   color:var(--brand);margin-bottom:5px}
+  .road-step h3{font-size:16px;margin-bottom:4px}
+  .road-step p{font-size:13.5px;line-height:1.45}
+
+  .callout{background:var(--ink);color:#fff;border-radius:12px;padding:20px 24px}
+  .callout p{color:#c3cde4;font-size:16px}
+  .callout h3{color:#fff;font-size:20px}
+
+  @page{size:13.333in 7.5in;margin:0}
+  @media print{body{background:#fff}.slide{margin:0}}
+</style>
+</head>
+<body>
+
+<!-- 1 ─────────────────────────────── title -->
+<section class="slide title-slide">
+  <div class="rule"></div>
+  <div class="eyebrow" style="color:#7f9dff">Scaler × Wispr Flow · Round 2 · Inclusive education</div>
+  <h1>SwaraFlow</h1>
+  <div class="sub">The voice register for Indian college teachers.</div>
+  <div class="quote-say">“Absent: seven, twelve, twenty three.”</div>
+  <div class="spacer"></div>
+  <div class="meta">Attendance, marks, class notes and messages — spoken, and handed to the college portal in its own format.</div>
+</section>
+
+<!-- 2 ─────────────────────────────── problem -->
+<section class="slide">
+  <div class="rule"></div>
+  <div class="eyebrow">The problem</div>
+  <h2>A teacher fills the same forms, five times a day.</h2>
+  <div class="cols">
+    <div class="col">
+      <p class="lead">Attendance is the most repeated piece of paperwork in Indian
+      higher education. Sixty names, called or tapped, at the start of every
+      period — while the class waits and the teacher looks down at a register
+      instead of at the room.</p>
+      <div class="spacer"></div>
+      <div class="vs">
+        <div class="vs-row">
+          <div class="vs-lbl">Today</div>
+          <div class="vs-bar old">~2 minutes · 60 taps or 60 names called</div>
+        </div>
+        <div class="vs-row">
+          <div class="vs-lbl">With SwaraFlow</div>
+          <div class="vs-bar new">~15 sec</div>
+        </div>
+      </div>
+      <p class="tiny" style="margin-top:12px">Five periods a day, six days a week:
+      roughly <b>30 hours a year</b>, per teacher, spent on a list.</p>
+    </div>
+    <div class="col" style="flex:0 0 4.1in">
+      <div class="card" style="height:100%;display:flex;flex-direction:column">
+        <h3>A class of 60, on an ordinary day</h3>
+        <p class="small" style="margin-bottom:14px">Four students away. Fifty-six
+        taps say nothing new.</p>
+        <div class="mini">
+          <i></i><i></i><i></i><i></i><i></i><i></i><i class="a"></i><i></i><i></i><i></i>
+          <i></i><i class="a"></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i>
+          <i></i><i></i><i class="a"></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i>
+          <i></i><i></i><i></i><i></i><i class="a"></i><i></i><i></i><i></i><i></i><i></i>
+          <i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i>
+          <i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i>
+        </div>
+        <div class="spacer"></div>
+        <p class="small" style="margin-top:16px"><b>The information is four numbers.</b>
+        The interface asks for sixty.</p>
+      </div>
+    </div>
+  </div>
+  <div class="foot">SwaraFlow</div><div class="num">2</div>
+</section>
+
+<!-- 3 ─────────────────────────────── the real cost -->
+<section class="slide">
+  <div class="rule"></div>
+  <div class="eyebrow">Why it matters more than two minutes</div>
+  <h2>The register is where students quietly fall out of college.</h2>
+  <div class="cols">
+    <div class="col">
+      <p class="lead">Most Indian universities bar a student from sitting the
+      examination below <b>75% attendance</b>. On paper, nobody adds up the
+      percentages until the semester ends — by which time the student is already
+      disqualified and nothing can be done.</p>
+      <ul style="margin-top:20px">
+        <li>The register is written <b>daily</b> and read <b>once</b>, far too late.</li>
+        <li>The students who slip are the ones already struggling — first-generation
+            learners, long commutes, family work.</li>
+        <li>A teacher who knew in <b>week four</b> could call the student in.
+            In week fifteen there is only a notice.</li>
+      </ul>
+    </div>
+    <div class="col" style="flex:0 0 4.6in">
+      <div class="card red" style="margin-bottom:14px">
+        <div class="k" style="color:var(--red)">75%</div>
+        <div class="lbl">The attendance bar. Below it, no exam — whatever the
+        student knows.</div>
+      </div>
+      <div class="callout">
+        <h3>The output is not a filled form</h3>
+        <p style="margin-top:8px">It is a teacher who finds out in time.
+        SwaraFlow keeps the running percentage from day one and surfaces every
+        student approaching the bar — while there are still classes left to attend.</p>
+      </div>
+    </div>
+  </div>
+  <div class="foot">SwaraFlow</div><div class="num">3</div>
+</section>
+
+<!-- 4 ─────────────────────────────── users -->
+<section class="slide">
+  <div class="rule"></div>
+  <div class="eyebrow">Our users</div>
+  <h2>Teachers first. Students are who it is for.</h2>
+  <div class="grid4" style="margin-bottom:22px">
+    <div class="card brand">
+      <div class="k">17.3<span style="font-size:20px"> lakh</span></div>
+      <div class="lbl">Teachers in Indian higher education — every one of them
+      takes attendance</div>
+    </div>
+    <div class="card">
+      <div class="k">4.5<span style="font-size:20px"> crore</span></div>
+      <div class="lbl">Students enrolled, whose attendance decides their exam
+      eligibility</div>
+    </div>
+    <div class="card">
+      <div class="k">11<span style="font-size:20px"> lakh</span></div>
+      <div class="lbl">Students in Kerala alone — the first market, where we
+      teach</div>
+    </div>
+    <div class="card green">
+      <div class="k sm">10</div>
+      <div class="lbl">Classes in the demo college — science, arts and commerce,
+      because a department install covers all of them</div>
+    </div>
+  </div>
+  <div class="cols">
+    <div class="col">
+      <h3>The teacher</h3>
+      <p class="small">Lecturer in a government or aided college. Five periods a
+      day. Already behind on NAAC paperwork. Owns a mid-range Android phone,
+      speaks Indian English with Malayalam mixed in, and has no interest in
+      learning new software.</p>
+    </div>
+    <div class="col">
+      <h3>The student who benefits</h3>
+      <p class="small">Often the first in their family at college. Misses classes
+      for work, illness or a two-hour commute. Finds out they are barred from the
+      exam when the list goes up — too late to fix. This is the person the
+      running percentage is for.</p>
+    </div>
+    <div class="col">
+      <h3>The department</h3>
+      <p class="small">Needs attendance data for internal marks, NAAC files and
+      parent meetings. Today it is re-typed from a register into a portal, by
+      hand, at the end of term. SwaraFlow exports it as CSV on any day of the week.</p>
+    </div>
+  </div>
+  <div class="foot">SwaraFlow</div><div class="num">4</div>
+</section>
+
+<!-- 5 ─────────────────────────────── the modules -->
+<section class="slide">
+  <div class="rule"></div>
+  <div class="eyebrow">The product</div>
+  <h2>One timetable. Everything else hangs off it.</h2>
+  <p class="lead" style="margin-bottom:18px">The app already knows which class
+  is in front of you, so nothing has to be set up before you speak. Five
+  modules work today; two are on the home screen marked as next.</p>
+  <div class="grid3" style="margin-bottom:14px">
+    <div class="card green">
+      <div class="tag ok">Working</div>
+      <h3 style="margin-top:9px">Attendance</h3>
+      <p class="small">Taken live during the roll call. Say a number when nobody
+      answers; it marks at once and reads the student’s <b>name</b> back.</p>
+    </div>
+    <div class="card green">
+      <div class="tag ok">Working</div>
+      <h3 style="margin-top:9px">Mark entry</h3>
+      <p class="small">Scripts come in roll order. The app calls the roll, you
+      read the number. “Absent”, “skip”, “back” all work.</p>
+    </div>
+    <div class="card green">
+      <div class="tag ok">Working</div>
+      <h3 style="margin-top:9px">Class log</h3>
+      <p class="small">Lesson plan, what you covered, the assignment set —
+      spoken in the thirty seconds after class, not rebuilt in week fifteen.</p>
+    </div>
+  </div>
+  <div class="grid3" style="margin-bottom:14px">
+    <div class="card green">
+      <div class="tag ok">Working</div>
+      <h3 style="margin-top:9px">Messages</h3>
+      <p class="small">The class-group message writes itself from the log.
+      Parent notes write themselves from attendance and marks.</p>
+    </div>
+    <div class="card green">
+      <div class="tag ok">Working</div>
+      <h3 style="margin-top:9px">Send to portal</h3>
+      <p class="small">The data in the exact shape your ERP wants. The next
+      slide is about why this is the module that matters.</p>
+    </div>
+    <div class="card">
+      <div class="tag warn">Next</div>
+      <h3 style="margin-top:9px">Question paper · Timetable editing</h3>
+      <p class="small">Shown on the home screen, honestly marked unbuilt. A
+      dictated question bank is a piece of work in its own right.</p>
+    </div>
+  </div>
+  <div class="callout">
+    <h3>Why the timetable is the product, not a feature</h3>
+    <p style="margin-top:7px">Every teacher tool dies on setup. Because the app
+    knows it is Friday period one and that means B.Sc Physics S3, there is
+    nothing to choose before you speak — and attendance, marks, notes and
+    messages all land against the same slot without being told.</p>
+  </div>
+  <div class="foot">SwaraFlow</div><div class="num">5</div>
+</section>
+
+<!-- ─── the portal answer -->
+<section class="slide">
+  <div class="rule"></div>
+  <div class="eyebrow">The question every HOD asks first</div>
+  <h2>“We already run Linways. Why would I enter it twice?”</h2>
+  <p class="lead" style="margin-bottom:14px">You would not. SwaraFlow is a
+  <b>capture layer</b>; the ERP stays the record. Kerala mostly runs
+  <b>Linways</b> — 250+ institutions — or <b>Etlab</b>; elsewhere <b>TCS iON</b>
+  or <b>MasterSoft</b>. They share no format, and disagree on whether the key is
+  the roll, admission or university register number.</p>
+
+  <div class="card brand" style="margin-bottom:14px">
+    <h3>So we do not guess. We ask the portal to describe itself.</h3>
+    <p class="small" style="margin-top:7px">Download one empty sheet from your
+    portal, paste its header row in, and the output comes back in <b>exactly
+    those columns, in exactly that order</b>, under the portal's own titles.
+    Unrecognised columns are kept in place and left blank. This needs no
+    knowledge of the ERP at all.</p>
+  </div>
+
+  <div class="cols">
+    <div class="col">
+      <table style="font-size:14px">
+        <thead><tr><th style="width:36%">Pasted header</th><th>Matched to</th></tr></thead>
+        <tr><td><b>Sl No</b></td><td>Class roll number</td></tr>
+        <tr><td><b>Admission No</b></td><td>College admission number</td></tr>
+        <tr><td><b>Student Name</b></td><td>Name</td></tr>
+        <tr><td><b>Status</b></td><td>Present / absent, in the portal's code</td></tr>
+        <tr><td><b>Remarks</b></td><td>Not recognised — kept, left blank</td></tr>
+      </table>
+    </div>
+    <div class="col" style="flex:0 0 4.5in">
+      <div class="card amber" style="margin-bottom:12px">
+        <h3>What we will not claim</h3>
+        <p class="small" style="margin-top:7px">There are named presets for
+        Linways, Etlab, TCS iON and MasterSoft, but none of those formats is
+        published and we have had no access to a live instance. Every preset
+        says so on screen and tells the teacher to confirm one upload, or use
+        template matching. A guessed column order presented as documented is
+        worse than nothing.</p>
+      </div>
+      <div class="card">
+        <h3>And the simplest case</h3>
+        <p class="small" style="margin-top:7px">Where the portal is a web grid:
+        one tab-separated column, roll order. Click the first cell and paste.</p>
+      </div>
+    </div>
+  </div>
+  <div class="foot">SwaraFlow</div><div class="num">6</div>
+</section>
+
+<!-- 6 ─────────────────────────────── why voice -->
+<section class="slide">
+  <div class="rule"></div>
+  <div class="eyebrow">Why voice, and not a faster form</div>
+  <h2>Speech is the only input that matches the information.</h2>
+  <div class="cols">
+    <div class="col">
+      <ul>
+        <li><b>The data is tiny; the form is huge.</b> Four absentees in a class
+            of sixty. Every tap-based interface makes you touch all sixty rows to
+            express four facts.</li>
+        <li><b>The teacher's hands and eyes are busy.</b> They are at a board,
+            holding chalk, looking at the room. Speech is the only channel
+            that is free.</li>
+        <li><b>Reading a list aloud is already the ritual.</b> Roll call is
+            spoken. We are not teaching a new behaviour, we are recording the
+            one that exists.</li>
+        <li><b>Numbers survive accents.</b> Unlike free prose, a roll call is a
+            closed vocabulary of 1–60, which is what makes this reliable where
+            open dictation would not be.</li>
+      </ul>
+    </div>
+    <div class="col" style="flex:0 0 4.5in">
+      <div class="card amber" style="margin-bottom:14px">
+        <h3>The honest counter-argument</h3>
+        <p class="small" style="margin-top:7px">“Why not just tap four names?”
+        Because finding roll 7, 12 and 23 in a scrolling list of sixty takes
+        longer than saying them, and it takes the teacher's eyes off the class
+        to do it.</p>
+      </div>
+      <div class="card">
+        <h3>Where voice is not enough</h3>
+        <p class="small" style="margin-top:7px">A loud classroom, a quiet
+        speaker, an unusual name. Every student tile stays tappable, and a text
+        box accepts the same commands typed. Voice is the fast path, never the
+        only one.</p>
+      </div>
+    </div>
+  </div>
+  <div class="foot">SwaraFlow</div><div class="num">7</div>
+</section>
+
+<!-- 7 ─────────────────────────────── when it goes wrong -->
+<section class="slide">
+  <div class="rule"></div>
+  <div class="eyebrow">The engineering</div>
+  <h2>Fifteen and fifty sound identical. So it says the name.</h2>
+  <p class="lead" style="margin-bottom:16px">In Indian-accented English a
+  recogniser confuses 13/30, 14/40, 15/50 and the rest. Guess wrong and a present
+  student loses their exam eligibility. So every number is answered aloud with
+  <b>the student’s name</b>. A digit can be misheard; a name cannot be mistaken
+  for the student sitting in front of you.</p>
+  <div class="card brand" style="margin-bottom:18px">
+    <p class="small" style="margin:0"><b>Teacher says “fifteen.”</b> App answers
+    <b>“15, Parvathy M.”</b> Parvathy is in her seat, so the teacher says
+    <b>“fifteen is present, fifty is absent”</b> — corrected in one breath,
+    with the class still in the room. The written warning below is only a
+    backstop for when the teacher is not listening.</p>
+  </div>
+  <div class="grid3" style="margin-bottom:16px">
+    <div class="card amber">
+      <div class="tag warn">Asks</div>
+      <p class="small" style="margin-top:10px"><b>Class of 60, hears “fifteen”.</b>
+      Both 15 and 50 are real roll numbers, so it records 15 and offers the
+      one-sentence fix.</p>
+    </div>
+    <div class="card green">
+      <div class="tag ok">Stays quiet</div>
+      <p class="small" style="margin-top:10px"><b>Class of 40, hears “fifteen”.</b>
+      There is no roll 50, so there is nothing to ask. No false friction.</p>
+    </div>
+    <div class="card green">
+      <div class="tag ok">Stays quiet</div>
+      <p class="small" style="margin-top:10px"><b>Typed, or part of a range.</b>
+      “15 to 18” was never ambiguous. Only spoken, standalone numbers are queried.</p>
+    </div>
+  </div>
+  <table style="font-size:14px">
+    <thead><tr><th style="width:30%">Failure</th><th>What SwaraFlow does instead of guessing</th></tr></thead>
+    <tr><td><b>Roll that does not exist</b></td><td>“Absent 75” in a class of 60 is ignored and reported — never rounded to something plausible</td></tr>
+    <tr><td><b>Ambiguous name</b></td><td>Two students called Arjun: refuses to pick, asks for the roll number</td></tr>
+    <tr><td><b>Low confidence, silence, noise</b></td><td>Asks again rather than accepting; tapping and typing always remain open</td></tr>
+  </table>
+  <div class="foot">SwaraFlow</div><div class="num">8</div>
+</section>
+
+<!-- 8 ─────────────────────────────── depends on -->
+<section class="slide">
+  <div class="rule"></div>
+  <div class="eyebrow">What it depends on</div>
+  <h2>One HTML page. No key, no server, no account.</h2>
+  <div class="cols">
+    <div class="col">
+      <table>
+        <thead><tr><th style="width:34%">Dependency</th><th>If it is missing</th></tr></thead>
+        <tr><td><b>Chrome or Edge</b><br><span class="tiny">Browser SpeechRecognition</span></td>
+            <td><span class="tag warn">Degrades</span> Typing and tapping still work</td></tr>
+        <tr><td><b>Mic on https or localhost</b><br><span class="tiny">Chrome blocks file://</span></td>
+            <td><span class="tag warn">Degrades</span> On-screen instructions; manual entry</td></tr>
+        <tr><td><b>Wispr Flow key</b><br><span class="tiny">Optional upgrade</span></td>
+            <td><span class="tag ok">Fine</span> Browser speech handles digits well</td></tr>
+        <tr><td><b>localStorage</b><br><span class="tiny">History between days</span></td>
+            <td><span class="tag warn">Degrades</span> Session works; percentages reset</td></tr>
+        <tr><td><b>The college portal</b><br><span class="tiny">Stays the record</span></td>
+            <td><span class="tag ok">Fine</span> Export covers every common shape</td></tr>
+        <tr><td><b>WhatsApp Business API</b><br><span class="tiny">Not used</span></td>
+            <td><span class="tag ok">Fine</span> Messages are written, you press send</td></tr>
+      </table>
+    </div>
+    <div class="col" style="flex:0 0 4.6in">
+      <div class="card" style="margin-bottom:14px">
+        <h3>Speech: two sources, one interface</h3>
+        <p class="small" style="margin-top:8px"><b>Default —</b> the browser's own
+        recognition. Free, keyless, en-IN and ml-IN. This is why the repository
+        runs for any judge who clones it.</p>
+        <p class="small" style="margin-top:8px"><b>Upgrade —</b> Wispr Flow, when
+        the teacher pastes their own key. Better on Indian accents and on
+        numbers read quickly down a list.</p>
+        <p class="tiny" style="margin-top:10px">No key is bundled. A pasted key
+        lives in the tab for that session only — never stored, logged or committed.</p>
+      </div>
+      <div class="card green">
+        <h3>Privacy by architecture</h3>
+        <p class="small" style="margin-top:7px">Attendance, marks and notes
+        never leave the teacher's browser. There is no backend to breach and no
+        student record on anyone else's server — which is also why adoption
+        needs nobody's permission.</p>
+      </div>
+    </div>
+  </div>
+  <div class="foot">SwaraFlow</div><div class="num">9</div>
+</section>
+
+<!-- 9 ─────────────────────────────── launch -->
+<section class="slide">
+  <div class="rule"></div>
+  <div class="eyebrow">Launch plan</div>
+  <h2>Start in one staffroom, not one app store.</h2>
+  <div class="road" style="margin-bottom:26px">
+    <div class="road-step">
+      <div class="line"></div><div class="dot"></div>
+      <div class="when">Weeks 1–2</div>
+      <h3>My own classes</h3>
+      <p>Use it for every period I teach. The first bug report is me, the same
+      afternoon.</p>
+    </div>
+    <div class="road-step">
+      <div class="line"></div><div class="dot"></div>
+      <div class="when">Weeks 3–6</div>
+      <h3>One department</h3>
+      <p>Eight colleagues in Thrissur. Measure seconds per class and errors
+      caught by the read-back.</p>
+    </div>
+    <div class="road-step">
+      <div class="line"></div><div class="dot"></div>
+      <div class="when">Term 2</div>
+      <h3>Three colleges</h3>
+      <p>Add timetables and CSV in the format the university portal actually
+      wants. Malayalam interface.</p>
+    </div>
+    <div class="road-step">
+      <div class="line"></div><div class="dot"></div>
+      <div class="when">Year 1</div>
+      <h3>Kerala, then beyond</h3>
+      <p>Free for individual teachers forever. Colleges pay for the portal
+      integration and the at-risk reports.</p>
+    </div>
+  </div>
+  <div class="cols">
+    <div class="col">
+      <h3>Why this spreads without a sales team</h3>
+      <p class="small">Adoption is one teacher deciding, in one class, with no
+      permission needed. A staffroom is the distribution channel: the colleague
+      at the next desk watches you finish attendance in fifteen seconds and asks
+      for the link.</p>
+    </div>
+    <div class="col">
+      <h3>What we will measure</h3>
+      <p class="small">Seconds from mic to saved. Corrections per hundred
+      sessions. How many students were flagged below the bar <b>before</b> week
+      ten — and of those, how many finished above it.</p>
+    </div>
+    <div class="col">
+      <h3>The honest risk</h3>
+      <p class="small">A noisy classroom is the thing most likely to break this.
+      If recognition proves unreliable in a real room with thirty people talking,
+      the fallback is a faster tap grid — useful, but not a voice product.
+      Weeks 1–2 exist to find that out.</p>
+    </div>
+  </div>
+  <div class="foot">SwaraFlow</div><div class="num">10</div>
+</section>
+
+<!-- 10 ─────────────────────────────── close -->
+<section class="slide title-slide">
+  <div class="rule"></div>
+  <div class="eyebrow" style="color:#7f9dff">What we are really building</div>
+  <h1 style="font-size:50px;max-width:10in">Attendance takes fifteen seconds.<br>
+  A student keeps their exam.</h1>
+  <div class="sub" style="font-size:20px;max-width:8.6in">The first is what makes
+  teachers adopt it. The second is why it is worth building.</div>
+  <div class="spacer"></div>
+  <div style="display:flex;gap:40px;align-items:flex-end">
+    <div>
+      <div class="tiny" style="color:#6b7a9c;letter-spacing:.1em;text-transform:uppercase;margin-bottom:6px">Try it</div>
+      <div style="font-size:17px;color:#aebbd8">Clone, run a static server, press space.<br>
+      No key, no account, no build step.</div>
+    </div>
+    <div class="spacer"></div>
+    <div style="text-align:right">
+      <div class="tiny" style="color:#6b7a9c">SwaraFlow · Scaler × Wispr Flow 2026</div>
+    </div>
+  </div>
+</section>
+
+</body>
+</html>
