@@ -1,0 +1,13 @@
+# One command to run SwaraFlow:
+#
+#   docker compose up
+#
+# Then open http://localhost:8000 in Chrome or Edge and allow the microphone.
+
+services:
+  swaraflow:
+    build: .
+    container_name: swaraflow
+    ports:
+      - "8000:80"
+    restart: unless-stopped
