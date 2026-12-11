@@ -1,0 +1,8 @@
+.git
+.gitignore
+tests
+*.md
+*.pdf
+deck-source.html
+Dockerfile
+docker-compose.yml
