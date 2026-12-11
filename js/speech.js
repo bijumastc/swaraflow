@@ -21,6 +21,8 @@ var SwaraSpeech = (function () {
   var finalText = '';
   var handlers = {};
   var wisprKey = '';            // in-memory only, never persisted
+  var wisprDictionary = [];     // names and terms to bias recognition toward
+  var wisprEnabled = false;     // uploading audio costs data; off by default
   var mediaRecorder = null;
   var chunks = [];
 
@@ -40,7 +42,15 @@ var SwaraSpeech = (function () {
   }
 
   function setWisprKey(key) { wisprKey = (key || '').trim(); }
+  function setWisprEnabled(on) { wisprEnabled = !!on; }
   function hasWisprKey() { return wisprKey.length > 0; }
+
+  /* The register is a closed vocabulary: the words spoken are roll numbers
+     and the names of students on this list. Handing that to Flow is what a
+     personal dictionary is for. */
+  function setDictionary(words) {
+    wisprDictionary = (words || []).filter(Boolean).slice(0, 200);
+  }
 
   /* ---------- browser recognition ---------- */
 
@@ -149,27 +159,104 @@ var SwaraSpeech = (function () {
     });
   }
 
+  /* MediaRecorder produces webm/opus, and Flow wants a base64 string of
+     16 kHz PCM wav. The conversion has to happen here in the browser,
+     because there is no server to do it on. */
+
+  function toWav16k(blob) {
+    var Ctx = window.AudioContext || window.webkitAudioContext;
+    if (!Ctx) { return Promise.reject(new Error('no Web Audio support')); }
+
+    return blob.arrayBuffer()
+      .then(function (buf) { return new Ctx().decodeAudioData(buf); })
+      .then(function (decoded) {
+        /* Resample to 16 kHz mono by rendering through an offline context. */
+        var frames = Math.ceil(decoded.duration * 16000);
+        var off = new (window.OfflineAudioContext ||
+                       window.webkitOfflineAudioContext)(1, frames, 16000);
+        var src = off.createBufferSource();
+        src.buffer = decoded;
+        src.connect(off.destination);
+        src.start(0);
+        return off.startRendering();
+      })
+      .then(function (rendered) {
+        var samples = rendered.getChannelData(0);
+        var bytes = samples.length * 2;
+        var ab = new ArrayBuffer(44 + bytes);
+        var view = new DataView(ab);
+
+        function str(off, s) {
+          for (var i = 0; i < s.length; i++) { view.setUint8(off + i, s.charCodeAt(i)); }
+        }
+
+        str(0, 'RIFF');
+        view.setUint32(4, 36 + bytes, true);
+        str(8, 'WAVE');
+        str(12, 'fmt ');
+        view.setUint32(16, 16, true);          // PCM header size
+        view.setUint16(20, 1, true);           // format: PCM
+        view.setUint16(22, 1, true);           // mono
+        view.setUint32(24, 16000, true);       // sample rate
+        view.setUint32(28, 16000 * 2, true);   // byte rate
+        view.setUint16(32, 2, true);           // block align
+        view.setUint16(34, 16, true);          // bits per sample
+        str(36, 'data');
+        view.setUint32(40, bytes, true);
+
+        /* Float -1..1 into signed 16-bit. */
+        var o = 44;
+        for (var i = 0; i < samples.length; i++, o += 2) {
+          var s = Math.max(-1, Math.min(1, samples[i]));
+          view.setInt16(o, s < 0 ? s * 0x8000 : s * 0x7FFF, true);
+        }
+
+        /* Base64 without blowing the call stack on a long roll call. */
+        var b = new Uint8Array(ab);
+        var chunk = 0x8000;
+        var parts = [];
+        for (var p = 0; p < b.length; p += chunk) {
+          parts.push(String.fromCharCode.apply(null, b.subarray(p, p + chunk)));
+        }
+        return btoa(parts.join(''));
+      });
+  }
+
+  /* The endpoint and body follow api-docs.wisprflow.ai. A key is issued by
+     Wispr Flow's enterprise team, so this path is unverified against a live
+     account: if the response shape differs, the browser transcript is kept
+     and the teacher is told, rather than the roll call being lost. */
   function transcribeWithWispr(blob, lang) {
     if (!wisprKey || !blob) { return Promise.resolve(null); }
 
-    var form = new FormData();
-    form.append('audio', blob, 'speech.webm');
-    form.append('language', lang === 'ml-IN' ? 'ml' : 'en');
-    form.append('context', 'classroom attendance roll call, Indian college, roll numbers spoken aloud');
-
-    return fetch('https://platform-api.wisprflow.ai/api/v1/dash/transcribe', {
-      method: 'POST',
-      headers: { 'Authorization': 'Bearer ' + wisprKey },
-      body: form
+    return toWav16k(blob).then(function (b64) {
+      return fetch('https://platform-api.wisprflow.ai/api/v1/dash/transcribe', {
+        method: 'POST',
+        headers: {
+          'Authorization': 'Bearer ' + wisprKey,
+          'Content-Type': 'application/json'
+        },
+        body: JSON.stringify({
+          audio: b64,
+          language: [lang === 'ml-IN' ? 'ml' : 'en'],
+          /* Context the model can use: this is a roll call, so the words are
+             numbers, and these are the names on the register. */
+          context: {
+            app: { name: 'SwaraFlow', type: 'other' },
+            dictionary_context: wisprDictionary
+          }
+        })
+      });
     }).then(function (res) {
-      if (!res.ok) { throw new Error('Wispr Flow returned ' + res.status); }
+      if (!res.ok) { throw new Error('status ' + res.status); }
       return res.json();
     }).then(function (data) {
-      return data.text || data.transcript || null;
+      return data.text || data.transcript ||
+             (data.result && data.result.text) || null;
     }).catch(function (err) {
       emit('error', {
-        message: 'Wispr Flow could not be reached (' + err.message +
-                 '). Using the browser transcript instead.'
+        message: 'Wispr Flow did not answer (' + err.message +
+                 '). The browser transcript was used instead.'
       });
       return null;
     });
@@ -189,7 +276,11 @@ var SwaraSpeech = (function () {
     finalText = '';
     listening = true;
     recognition = buildRecognition(lang || 'en-IN');
-    if (hasWisprKey()) { startRecording(); }
+    /* Recording a second copy of the audio to send to Wispr Flow costs
+       about 1.8 MB a minute, because the API wants uncompressed 16 kHz wav.
+       On a teacher's mobile data that is real money, so it only happens when
+       it has been asked for. */
+    if (hasWisprKey() && wisprEnabled) { startRecording(); }
     try {
       recognition.start();
       emit('started', {});
@@ -206,7 +297,7 @@ var SwaraSpeech = (function () {
       try { recognition.stop(); } catch (e) { /* already stopped */ }
     }
 
-    if (!hasWisprKey()) {
+    if (!hasWisprKey() || !wisprEnabled) {
       return Promise.resolve(finalText.trim());
     }
 
@@ -232,6 +323,8 @@ var SwaraSpeech = (function () {
     stop: stop,
     isListening: isListening,
     setWisprKey: setWisprKey,
-    hasWisprKey: hasWisprKey
+    setWisprEnabled: setWisprEnabled,
+    hasWisprKey: hasWisprKey,
+    setDictionary: setDictionary
   };
 })();

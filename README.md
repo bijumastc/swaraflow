@@ -99,13 +99,43 @@ present or ticks; the separator can be tab, comma or pipe; dates can be ISO,
 
 ## Run it
 
-No API key. No build step. No account.
+```bash
+docker compose up
+```
+
+Then open <http://localhost:8000> in **Chrome or Edge** and allow the
+microphone.
+
+**No keys, no .env file, no setup.** SwaraFlow is a static page with no server
+of its own, so it starts and works completely on its own: the register, marks,
+class notes, the portal export and the offline cache all run on the browser's
+built-in speech recognition. `.env.example` documents the one optional service
+and the one setting, and the app runs fully without either.
+
+The only optional service is **Wispr Flow**. Its key is never read from a file
+and never committed — it is typed into the app at Settings, and lives in that
+browser tab for that session only. Without one, the header reads "Browser
+speech" and the Wispr Flow option is marked *key needed*. Nothing else changes.
+
+To use a different port:
+
+```bash
+PORT=8080 docker compose up
+```
+
+> Chrome allows the microphone on `localhost` and on `https`, and refuses it
+> everywhere else. Opening `index.html` as a file will not give you speech.
+
+### Without Docker
+
 
 ```bash
 git clone <this-repo>
 cd swaraflow
 python3 -m http.server 8000
 ```
+
+On Windows that is usually `python -m http.server 8000`.
 
 Open <http://localhost:8000> in **Chrome or Edge** and allow the microphone.
 
@@ -292,6 +322,10 @@ anyone else's machine.
 ## How it is put together
 
 ```
+Dockerfile             nginx image; docker compose up and it runs
+.env.example           the variables (there are none required)
+docker-compose.yml     the one command
+nginx.conf             serves the page, no caching
 index.html             one page, no framework, no build
 css/style.css          all styling
 js/data.js             classes, timetable, sessions, marks, logs, percentages

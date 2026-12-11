@@ -81,12 +81,11 @@ var ModAttendance = (function () {
       row.className = 'called absent' + (lastTouched === roll ? ' latest' : '');
       row.innerHTML =
         '<span class="called-roll">' + roll + '</span>' +
-        '<span class="called-name">' + UI.escapeHtml(nameOf(roll)) + '</span>' +
-        '<span class="called-tag">Absent</span>';
+        '<span class="called-name">' + UI.escapeHtml(nameOf(roll)) + '</span>';
 
       var undo = document.createElement('button');
-      undo.className = 'btn btn-ghost btn-sm';
-      undo.textContent = 'Present';
+      undo.className = 'btn btn-sm undo';
+      undo.textContent = 'Mark present';
       undo.addEventListener('click', function () {
         markPresent([roll]);
         renderGrid(); renderList();
@@ -143,9 +142,17 @@ var ModAttendance = (function () {
     if (!c) { return; }
     $('att-class').textContent = c.programme + ' S' + c.semester + ' · ' + c.paper;
     var dayMode = SwaraData.attendanceMode() === 'day';
-    $('att-period').textContent = dayMode
-      ? 'Today'
-      : 'Period ' + App.period();
+    $('att-period').textContent = (dayMode ? 'Today' : 'Period ' + App.period()) +
+      ' \u00b7 ' + SwaraData.todayText(true);
+    $('att-date').textContent = SwaraData.todayText();
+
+    /* A phone has no room for a sentence beside the microphone. */
+    var sub = document.querySelector('#view-attendance .mic-sub');
+    if (sub) {
+      sub.textContent = window.innerWidth < 700
+        ? 'Say a number when nobody answers'
+        : 'Leave it on and call the roll \u2014 say a number when nobody answers';
+    }
 
     /* Marking the same sitting twice would count as two classes in the
        denominator, so say so before it happens rather than after. */
@@ -260,8 +267,9 @@ var ModAttendance = (function () {
         break;
 
       default:
-        UI.notice($('att-note'), 'warn',
-          'I did not catch a roll number there. Say the number again.');
+        /* Rather than tell the teacher it failed, ask what they meant. The
+           answer is kept, so the same words work next time. */
+        askWhatItMeant(r.heard || text);
         return;
     }
 
@@ -312,6 +320,86 @@ var ModAttendance = (function () {
       }).join(' '));
     }
     UI.notice($('att-warn'), 'warn', bits.join(' '));
+  }
+
+  /* ---------- learning the teacher's own way of speaking ---------- */
+
+  /* No table of Malayalam numerals survives a real voice: dialect, idiolect,
+     and a recogniser set to the wrong language all produce words I cannot
+     predict. So the app asks once and remembers. It does not need to have
+     heard correctly, only consistently. */
+  function askWhatItMeant(heard) {
+    var box = $('att-teach');
+    var phrase = (heard || '').trim();
+    if (!phrase) {
+      UI.notice($('att-note'), 'warn', 'I did not hear anything. Try again.');
+      return;
+    }
+
+    box.classList.remove('hidden');
+    box.innerHTML =
+      '<div class="teach-heard">I heard <b>\u201c' + UI.escapeHtml(phrase) +
+      '\u201d</b> and do not know it yet.</div>' +
+      '<div class="teach-ask">What did you mean?</div>';
+
+    var row = document.createElement('div');
+    row.className = 'teach-row';
+
+    var input = document.createElement('input');
+    input.type = 'text';
+    input.placeholder = 'Roll number, e.g. 7';
+    input.className = 'teach-input';
+    row.appendChild(input);
+
+    var save = document.createElement('button');
+    save.className = 'btn btn-primary btn-sm';
+    save.textContent = 'Remember this';
+    row.appendChild(save);
+    box.appendChild(row);
+
+    function teach(meaning, kind) {
+      if (!String(meaning).trim()) { return; }
+      SwaraLexicon.learn(phrase, meaning, kind, App.lang());
+      box.classList.add('hidden');
+      box.innerHTML = '';
+      UI.notice($('att-note'), 'info',
+        'Learned: \u201c' + UI.escapeHtml(phrase) + '\u201d now means <b>' +
+        UI.escapeHtml(String(meaning)) + '</b>. Say it again any time.');
+      /* Act on it straight away, so the teacher is not asked to repeat. */
+      handle(phrase);
+    }
+
+    save.addEventListener('click', function () { teach(input.value, 'roll'); });
+    input.addEventListener('keydown', function (e) {
+      if (e.key === 'Enter') { e.preventDefault(); teach(input.value, 'roll'); }
+    });
+
+    /* The commands a roll call needs, so a teacher can teach those too. */
+    var quick = document.createElement('div');
+    quick.className = 'teach-quick';
+    [['It means \u201cabsent\u201d', 'absent'],
+     ['It means \u201cpresent\u201d', 'present'],
+     ['It means \u201clate\u201d', 'late'],
+     ['It means \u201cdone\u201d', 'done']
+    ].forEach(function (pair) {
+      var b = document.createElement('button');
+      b.className = 'btn btn-sm';
+      b.textContent = pair[0];
+      b.addEventListener('click', function () { teach(pair[1], 'command'); });
+      quick.appendChild(b);
+    });
+
+    var skip = document.createElement('button');
+    skip.className = 'btn btn-ghost btn-sm';
+    skip.textContent = 'Ignore it';
+    skip.addEventListener('click', function () {
+      box.classList.add('hidden');
+      box.innerHTML = '';
+    });
+    quick.appendChild(skip);
+    box.appendChild(quick);
+
+    input.focus();
   }
 
   /* ---------- saving ---------- */

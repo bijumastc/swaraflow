@@ -254,6 +254,29 @@ var SwaraData = (function () {
 
   function dayName(d) { return DAYS[d]; }
 
+  var MONTHS = ['January', 'February', 'March', 'April', 'May', 'June',
+                'July', 'August', 'September', 'October', 'November', 'December'];
+
+  /* Today, written out. An attendance record a teacher cannot date is one
+     they cannot check, so the date belongs on screen and not only in
+     storage. `short` is for the header, where there is no room. */
+  function todayText(short) {
+    var d = new Date();
+    if (short) {
+      return DAYS[d.getDay()].slice(0, 3) + ' ' + d.getDate() + ' ' +
+             MONTHS[d.getMonth()].slice(0, 3);
+    }
+    return DAYS[d.getDay()] + ', ' + d.getDate() + ' ' +
+           MONTHS[d.getMonth()] + ' ' + d.getFullYear();
+  }
+
+  /* dd/mm/yyyy, the way an Indian register is written. */
+  function todayNumeric() {
+    var d = new Date();
+    var p = function (n) { return (n < 10 ? '0' : '') + n; };
+    return p(d.getDate()) + '/' + p(d.getMonth() + 1) + '/' + d.getFullYear();
+  }
+
   /* ---------- classes ---------- */
 
   function classes() { return state.classes.slice(); }
@@ -286,11 +309,27 @@ var SwaraData = (function () {
     });
   }
 
+  /* A row that begins with a number is a student, whatever words follow it:
+     a class can hold someone whose name is the very word a heading uses. */
+  function looksLikeHeading(line) {
+    var t = (line || '').trim();
+    if (!t) { return false; }
+    if (/^\d/.test(t)) { return false; }
+    return /\b(roll|sl\.?\s*no|s\.?\s*no|name|student|admission|register|no\.)\b/i
+      .test(t);
+  }
+
+
   function importRoster(classId, text) {
     var c = getClass(classId);
     if (!c) { return 0; }
     var lines = (text || '').split(/\r?\n/)
       .map(function (l) { return l.trim(); }).filter(Boolean);
+    if (!lines.length) { return 0; }
+
+    /* A list exported from Excel or the college office usually starts with a
+       header row. Drop it rather than enrolling a student called "Name". */
+    if (looksLikeHeading(lines[0])) { lines.shift(); }
     if (!lines.length) { return 0; }
 
     c.students = lines.map(function (line, i) {
@@ -497,6 +536,58 @@ var SwaraData = (function () {
   function college() { return state.college; }
   function setCollege(v) { state.college = (v || '').trim() || 'My college'; save(); }
 
+  /* Everything a teacher has built up, in one file they can keep.
+     A semester of attendance living only in one browser, with no copy, is
+     one cleared cache away from gone. */
+  function backup() {
+    var out = {
+      format: 'swaraflow-backup',
+      version: 1,
+      savedOn: new Date().toISOString(),
+      college: state.college,
+      register: state
+    };
+    try {
+      var lex = localStorage.getItem('swaraflow.lexicon.v1');
+      if (lex) { out.lexicon = JSON.parse(lex); }
+    } catch (e) { /* a backup without the lexicon is still worth having */ }
+    return JSON.stringify(out, null, 2);
+  }
+
+  /* Returns a short description of what was restored, or null if the file
+     is not one of ours. Nothing is overwritten until the file checks out. */
+  function restore(text) {
+    var parsed;
+    try { parsed = JSON.parse(text); }
+    catch (e) { return null; }
+
+    if (!parsed || parsed.format !== 'swaraflow-backup' ||
+        !parsed.register || !parsed.register.classes) {
+      return null;
+    }
+
+    state = parsed.register;
+    ['sessions', 'marks', 'logs'].forEach(function (k) {
+      if (!state[k]) { state[k] = []; }
+    });
+    if (!state.threshold) { state.threshold = 75; }
+    if (!state.attendanceMode) { state.attendanceMode = 'period'; }
+    save();
+
+    if (parsed.lexicon) {
+      try {
+        localStorage.setItem('swaraflow.lexicon.v1', JSON.stringify(parsed.lexicon));
+      } catch (e) { /* the register matters more */ }
+    }
+
+    return {
+      classes: state.classes.length,
+      sessions: state.sessions.length,
+      savedOn: parsed.savedOn || '',
+      words: (parsed.lexicon || []).length
+    };
+  }
+
   function reset() {
     try { localStorage.removeItem(STORE_KEY); } catch (e) { /* ignore */ }
     seed();
@@ -508,6 +599,7 @@ var SwaraData = (function () {
 
   return {
     PERIODS: PERIODS, dayName: dayName,
+    todayText: todayText, todayNumeric: todayNumeric,
     currentSlot: currentSlot, dayPlan: dayPlan,
     classes: classes, getClass: getClass, classLabel: classLabel,
     maxRoll: maxRoll, byName: byName, importRoster: importRoster,
@@ -524,6 +616,7 @@ var SwaraData = (function () {
     college: college, setCollege: setCollege,
     emblem: emblem, setEmblem: setEmblem,
     teacherName: teacherName, setTeacherName: setTeacherName,
+    backup: backup, restore: restore,
     reset: reset
   };
 })();

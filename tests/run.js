@@ -5,6 +5,15 @@ var path = require('path');
 var root = path.join(__dirname, '..');
 
 /* The browser files declare globals; eval gives them to this scope. */
+(function () {
+  var store = {};
+  global.localStorage = {
+    getItem: function (k) { return store[k] || null; },
+    setItem: function (k, v) { store[k] = v; },
+    removeItem: function (k) { delete store[k]; }
+  };
+})();
+eval(fs.readFileSync(path.join(root, 'js/lexicon.js'), 'utf8'));
 eval(fs.readFileSync(path.join(root, 'js/parse.js'), 'utf8'));
 eval(fs.readFileSync(path.join(root, 'js/export.js'), 'utf8'));
 eval(fs.readFileSync(path.join(root, 'js/adapters.js'), 'utf8'));
@@ -52,6 +61,40 @@ check('mixed with English in one phrase', rolls('seven ezhu twenty three'), [7, 
 check('Malayalam absent marker', action('ezhu illa'), 'list');
 check('Malayalam present correction', action('ezhu hajar'), 'remove');
 check('Malayalam confirm', action('sheri'), 'confirm');
+
+console.log('\nLearning how this teacher speaks');
+SwaraLexicon.clear();
+check('an unknown phrase resolves to nothing', rolls('a yellow'), []);
+SwaraLexicon.learn('a yellow', '7', 'roll', 'ml');
+check('once taught, it resolves', rolls('a yellow'), [7]);
+check('a near miss still resolves', rolls('a yellov'), [7]);
+check('taught words mix with known ones', rolls('a yellow and twelve'), [7, 12]);
+
+SwaraLexicon.learn('erupathi onnu', '21', 'roll', 'ml');
+check('a taught phrase can be several words', rolls('erupathi onnu'), [21]);
+check('longest match wins over its first word',
+  rolls('erupathi onnu a yellow'), [7, 21]);
+
+SwaraLexicon.learn('mathi', 'done', 'command', 'ml');
+check('commands can be taught too', action('mathi'), 'confirm');
+
+check('built-in parsing is untouched', rolls('absent seven twelve'), [7, 12]);
+check('Malayalam numerals still work', rolls('ezhu ettu'), [7, 8]);
+
+SwaraLexicon.learn('a yellow', '9', 'roll', 'ml');
+check('teaching the same phrase again replaces it', rolls('a yellow'), [9]);
+check('and does not add a second entry', SwaraLexicon.size(), 3);
+
+SwaraLexicon.forget('a yellow');
+check('a forgotten phrase stops resolving', rolls('a yellow'), []);
+check('while the others remain', rolls('erupathi onnu'), [21]);
+
+var carried = SwaraLexicon.toJson();
+SwaraLexicon.clear();
+check('clearing empties it', SwaraLexicon.size(), 0);
+SwaraLexicon.fromJson(carried);
+check('a profile can be carried to another machine', rolls('erupathi onnu'), [21]);
+SwaraLexicon.clear();
 
 console.log('\nRanges');
 check('word range', rolls('fifteen to eighteen absent'), [15, 16, 17, 18]);
@@ -250,6 +293,42 @@ console.log('\nHow often attendance is taken');
   check('anything unexpected falls back to per period',
     (function () { SwaraData.setAttendanceMode('nonsense');
                    return SwaraData.attendanceMode(); })(), 'period');
+
+
+  console.log('\nBringing in a class list');
+  function roster(text) {
+    SwaraData.importRoster('msc-s1', text);
+    return SwaraData.getClass('msc-s1').students;
+  }
+  check('plain lines', roster('1 Aravind M\n2 Anjali S').length, 2);
+  check('columns copied out of Excel',
+    roster('1\tAravind M\n2\tAnjali S')[0].name, 'Aravind M');
+  check('a heading row is not enrolled as a student',
+    roster('Roll,Name\n1,Aravind M\n2,Anjali S').length, 2);
+  check('and the first real student survives it',
+    roster('Roll,Name\n1,Aravind M')[0].name, 'Aravind M');
+  check('admission numbers come through',
+    roster('Sl No,Name,Admission No\n1,Aravind M,24PHY001')[0].admission, '24PHY001');
+  check('a list of bare names is numbered in order',
+    roster('Aravind M\nAnjali S\nArjun K')[2].roll, 3);
+  check('a row that looks like a heading but holds a roll number is kept',
+    roster('1,Name Something\n2,Other One').length, 2);
+
+  console.log('\nKeeping a copy');
+  SwaraData.recordSession(ID, 2, [5, 9], []);
+  var saved = SwaraData.backup();
+  var hadSessions = SwaraData.sessionsFor(ID).length;
+
+  check('a backup is one of ours', JSON.parse(saved).format, 'swaraflow-backup');
+  check('a file that is not ours changes nothing',
+    SwaraData.restore('{"something":"else"}'), null);
+  check('and neither does broken text', SwaraData.restore('not json'), null);
+
+  var restored = SwaraData.restore(saved);
+  check('restoring reports what came back', restored.classes, 10);
+  check('and the registers are all there',
+    SwaraData.sessionsFor(ID).length, hadSessions);
+
 })();
 
 console.log('\n' + pass + ' passed, ' + fail + ' failed\n');

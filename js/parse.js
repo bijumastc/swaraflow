@@ -248,7 +248,13 @@ var SwaraParse = (function () {
   function parse(text, opts) {
     opts = opts || {};
     var maxRoll = opts.maxRoll || 999;
-    var clean = normalise(text);
+
+    /* Anything this teacher has already taught the app is swapped in before
+       the built-in tables are consulted, so their own way of saying a number
+       always wins over my guess at how Malayalam is spelled. */
+    var taught = (typeof SwaraLexicon !== 'undefined')
+      ? SwaraLexicon.apply(text) : text;
+    var clean = normalise(taught);
 
     var result = {
       action: 'none',
@@ -257,6 +263,7 @@ var SwaraParse = (function () {
       outOfRange: [],
       names: [],
       raw: text || '',
+      heard: text || '',
       empty: !clean
     };
 
@@ -390,7 +397,9 @@ var SwaraParse = (function () {
     opts = opts || {};
     var max = opts.max || 100;
     var maxRoll = opts.maxRoll || 999;
-    var clean = normalise(text);
+    var taught = (typeof SwaraLexicon !== 'undefined')
+      ? SwaraLexicon.apply(text) : text;
+    var clean = normalise(taught);
 
     var out = {
       action: 'none', value: null, roll: null,

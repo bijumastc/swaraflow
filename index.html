@@ -28,7 +28,9 @@
 
   <div class="spacer"></div>
 
-  <span class="pill ghost-sm" id="source-pill">Browser speech</span>
+  <span class="pill ghost-sm" id="offline-pill">Loading</span>
+  <button class="pill ghost-sm pill-btn hide-sm" id="source-pill"
+          aria-haspopup="true">Browser speech</button>
 
   <button class="menu-btn" id="btn-menu" aria-expanded="false" aria-haspopup="true"
           aria-label="Open menu">
@@ -48,6 +50,10 @@
   <div class="menu-section">
     <span class="menu-label">Class</span>
     <select id="menu-class-picker"></select>
+  </div>
+  <div class="menu-section">
+    <span class="menu-label">Where speech is recognised</span>
+    <div class="source-options" id="source-options"></div>
   </div>
   <div class="menu-section">
     <span class="menu-label">Record</span>
@@ -101,6 +107,7 @@
           <div class="panel-head"><h2>Call the roll</h2>
             <div class="spacer"></div>
             <span class="pill" id="att-period"></span></div>
+          <div class="date-strip" id="att-date"></div>
           <div class="panel-body">
             <div id="env-note"></div>
             <div id="att-already"></div>
@@ -126,6 +133,7 @@
               <input type="text" id="att-manual" class="manual-input"
                      placeholder="12" autocomplete="off"></div>
             <div id="att-note"></div>
+            <div class="teach hidden" id="att-teach"></div>
           </div>
         </div>
 
@@ -457,9 +465,21 @@
       <select id="set-class"></select>
     </div>
     <div class="field">
-      <label for="set-roster">Students, one per line</label>
-      <textarea id="set-roster" placeholder="1 Aravind M&#10;2 Anjali S"></textarea>
-      <div class="hint">Replacing a list clears that class's attendance history.</div>
+      <label for="set-roster">Students in this class</label>
+      <div class="btn-row" style="margin-bottom:9px">
+        <button class="btn btn-sm" id="btn-roster-file">Open a CSV or text file</button>
+        <input type="file" id="roster-file" accept=".csv,.txt,text/csv,text/plain"
+               class="hidden">
+        <span class="hint" style="margin:0">or paste from Excel below</span>
+      </div>
+      <textarea id="set-roster"
+        placeholder="1  Aravind M&#10;2  Anjali S&#10;3  Arjun K"></textarea>
+      <div class="hint">One student per line: roll number first, then the name.
+        In Excel, select the roll and name columns, copy, and paste here — it
+        understands the columns. Admission and register numbers can follow as
+        further columns if your portal needs them. Replacing a list clears
+        that class's attendance history.</div>
+      <div id="roster-note"></div>
     </div>
     <div class="field">
       <label for="set-mode">How often is attendance taken?</label>
@@ -493,7 +513,36 @@
       <div class="hint">The app works without this. With a key, the same audio
         also goes to Wispr Flow, which is better on Indian accents and on
         numbers read quickly. The key stays in this tab — never saved or committed.</div>
+      <label class="check-row">
+        <input type="checkbox" id="set-wispr-on">
+        <span>Send audio to Wispr Flow
+          <em>Uses about 1.8 MB of data per minute of speech. Leave off on
+          mobile data; the browser handles roll numbers well on its own.</em>
+        </span>
+      </label>
     </div>
+    <div class="field">
+      <label>What the app has learned from you</label>
+      <div id="set-lexicon"></div>
+      <div class="hint">Each line is something you taught it once. These stay
+        on this device and are never uploaded.</div>
+    </div>
+
+    <div class="field">
+      <label>Keep a copy</label>
+      <div class="btn-row">
+        <button class="btn btn-sm" id="btn-backup">Save a backup file</button>
+        <button class="btn btn-sm" id="btn-restore">Restore from a file</button>
+        <input type="file" id="restore-file" accept=".json,application/json"
+               class="hidden">
+      </div>
+      <div class="hint">Attendance lives in this browser only. Save a backup
+        at the end of each week, and keep it somewhere safe — clearing your
+        browsing data would otherwise take the term with it. Restoring also
+        moves everything to a new laptop or phone.</div>
+      <div id="backup-note"></div>
+    </div>
+
     <div class="note note-info">Everything stays in this browser. No server,
       no account, no student data on anyone else's machine.</div>
     <div class="btn-row">
@@ -504,6 +553,7 @@
 </dialog>
 
 <script src="js/data.js"></script>
+<script src="js/lexicon.js"></script>
 <script src="js/parse.js"></script>
 <script src="js/export.js"></script>
 <script src="js/adapters.js"></script>

@@ -13,7 +13,8 @@ var App = (function () {
     view: 'home',
     classId: null,
     period: 1,
-    lang: 'en-IN'
+    lang: 'en-IN',
+    useWispr: false
   };
 
   var ICONS = {
@@ -80,8 +81,7 @@ var App = (function () {
       box.className = 'now-card is-free';
       box.innerHTML =
         '<div class="now-when">No class scheduled right now</div>' +
-        '<div class="now-class">' + SwaraData.dayName(new Date().getDay()) +
-        '</div>' +
+        '<div class="now-class">' + SwaraData.todayText() + '</div>' +
         '<div class="now-paper">Choose the class you are teaching.</div>';
 
       /* A picker rather than ten buttons: the college has ten classes and a
@@ -210,13 +210,15 @@ var App = (function () {
     if (ph) {
       ph.innerHTML = (img ? '<img src="' + img + '" alt="">' : '') +
         '<b>' + UI.escapeHtml(SwaraData.college() || '') + '</b>' +
+        '<span>' + SwaraData.todayText() + '</span>' +
         (SwaraData.teacherName()
           ? '<span>' + UI.escapeHtml(SwaraData.teacherName()) + '</span>' : '');
     }
     var c = SwaraData.getClass(state.classId);
     $('crest-sub').textContent = c
-      ? c.short + ' \u00b7 period ' + state.period
-      : 'The voice register';
+      ? c.short + ' \u00b7 period ' + state.period + ' \u00b7 ' +
+        SwaraData.todayText(true)
+      : SwaraData.todayText();
   }
 
   function renderHome() {
@@ -227,9 +229,61 @@ var App = (function () {
     renderCrest();
   }
 
+  /* ---------- where speech is recognised ---------- */
+
+  var SOURCES = [
+    { id: 'browser', name: 'Browser speech',
+      note: 'Free, no key, no extra data. Handles roll numbers well.' },
+    { id: 'wispr', name: 'Wispr Flow',
+      note: 'Better on Indian accents and on Malayalam mixed with English. ' +
+            'Needs your own key, and uploads about 1.8 MB a minute.' }
+  ];
+
+  function speechSource() {
+    return (SwaraSpeech.hasWisprKey() && state.useWispr) ? 'wispr' : 'browser';
+  }
+
+  function applySource() {
+    var usingWispr = speechSource() === 'wispr';
+    SwaraSpeech.setWisprEnabled(usingWispr);
+    var pill = $('source-pill');
+    pill.textContent = usingWispr ? 'Wispr Flow' : 'Browser speech';
+    pill.className = 'pill ghost-sm pill-btn hide-sm' + (usingWispr ? ' on' : '');
+  }
+
+  function renderSources() {
+    var box = $('source-options');
+    if (!box) { return; }
+    box.innerHTML = '';
+    var active = speechSource();
+
+    SOURCES.forEach(function (src) {
+      var b = document.createElement('button');
+      var needsKey = src.id === 'wispr' && !SwaraSpeech.hasWisprKey();
+      b.className = 'source-opt' + (src.id === active ? ' on' : '') +
+                    (needsKey ? ' needs-key' : '');
+      b.innerHTML = '<span class="so-name">' + src.name +
+        (needsKey ? ' <em>key needed</em>' : '') + '</span>' +
+        '<span class="so-note">' + src.note + '</span>';
+      b.addEventListener('click', function () {
+        if (needsKey) {
+          closeMenu();
+          openSettings();
+          $('set-wispr').focus();
+          return;
+        }
+        state.useWispr = (src.id === 'wispr');
+        applySource();
+        renderSources();
+      });
+      box.appendChild(b);
+    });
+  }
+
   /* ---------- the menu ---------- */
 
   function renderMenu() {
+    renderSources();
     var c = SwaraData.getClass(state.classId);
     $('menu-class').textContent = c
       ? c.programme + ' S' + c.semester : 'Pick a class';
@@ -312,6 +366,12 @@ var App = (function () {
     state.classId = id;
     if (p) { state.period = p; }
     ModMarks.reset();
+
+    /* Tell the recogniser who is in this room. */
+    var c = SwaraData.getClass(id);
+    if (c && SwaraSpeech.setDictionary) {
+      SwaraSpeech.setDictionary(c.students.map(function (s) { return s.name; }));
+    }
   }
 
   /* ---------- speech events, routed to whoever owns the microphone ---------- */
@@ -387,6 +447,23 @@ var App = (function () {
     }
   }
 
+  /* Cache the app on the phone so opening it again costs no data and works
+     with no signal. Needs https or localhost; it simply does nothing
+     elsewhere. */
+  function registerWorker() {
+    if (!('serviceWorker' in navigator)) { return; }
+    if (location.protocol !== 'https:' && location.hostname !== 'localhost') {
+      return;
+    }
+    navigator.serviceWorker.register('sw.js').then(function () {
+      var pill = $('offline-pill');
+      if (pill) {
+        pill.textContent = 'Works offline';
+        pill.className = 'pill ghost-sm on';
+      }
+    }).catch(function () { /* the app works regardless */ });
+  }
+
   /* ---------- settings ---------- */
 
   function openSettings() {
@@ -395,6 +472,8 @@ var App = (function () {
     renderEmblemPreview();
     $('set-threshold').value = SwaraData.threshold();
     $('set-mode').value = SwaraData.attendanceMode();
+    $('set-wispr-on').checked = state.useWispr;
+    renderLexicon();
     $('set-lang').value = state.lang;
 
     var sel = $('set-class');
@@ -412,11 +491,78 @@ var App = (function () {
     if (d.showModal) { d.showModal(); } else { d.setAttribute('open', ''); }
   }
 
+  /* Say how many students were found, and show the first one, so a teacher
+     can see the columns landed the right way round before saving. */
+  function countRoster(fromFile) {
+    var text = $('set-roster').value || '';
+    var lines = text.split(/\r?\n/).map(function (l) { return l.trim(); })
+      .filter(Boolean);
+    if (!lines.length) {
+      UI.notice($('roster-note'), 'info', '');
+      return;
+    }
+
+    var head = lines[0].trim();
+    var hasHeader = !/^\d/.test(head) &&
+      /\b(roll|sl\.?\s*no|s\.?\s*no|name|student|admission|register|no\.)\b/i
+        .test(head);
+    var body = hasHeader ? lines.slice(1) : lines;
+    if (!body.length) { UI.notice($('roster-note'), 'info', ''); return; }
+
+    var parts = body[0].split(/\s*[,;|\t]\s*/);
+    var roll, name;
+    if (parts.length > 1 && /^\d+$/.test(parts[0])) { roll = parts[0]; name = parts[1]; }
+    else {
+      var m = body[0].match(/^(\d+)\s*[.,)\-:\s]\s*(.+)$/);
+      roll = m ? m[1] : '1';
+      name = m ? m[2] : body[0];
+    }
+
+    UI.notice($('roster-note'), 'info',
+      (fromFile ? 'Read <b>' + UI.escapeHtml(fromFile) + '</b>. ' : '') +
+      '<b>' + body.length + '</b> students found' +
+      (hasHeader ? ', first row treated as a heading' : '') +
+      '. First one: roll <b>' + UI.escapeHtml(roll) + '</b>, name <b>' +
+      UI.escapeHtml(name || '(blank)') + '</b>. Press Save to use this list.');
+  }
+
   function fillRoster() {
     var c = SwaraData.getClass($('set-class').value);
     $('set-roster').value = c
       ? c.students.map(function (s) { return s.roll + ' ' + s.name; }).join('\n')
       : '';
+  }
+
+  function renderLexicon() {
+    var box = $('set-lexicon');
+    if (!box) { return; }
+    var items = SwaraLexicon.all();
+
+    if (!items.length) {
+      box.innerHTML = '<div class="empty-state" style="padding:8px 0">' +
+        'Nothing yet. When the app does not understand a word, it will ask, ' +
+        'and what you tell it appears here.</div>';
+      return;
+    }
+
+    box.innerHTML = '';
+    items.forEach(function (e) {
+      var row = document.createElement('div');
+      row.className = 'lex-row';
+      row.innerHTML =
+        '<span class="lex-heard">\u201c' + UI.escapeHtml(e.heard) + '\u201d</span>' +
+        '<span class="lex-arrow">means</span>' +
+        '<span class="lex-means">' + UI.escapeHtml(e.means) + '</span>';
+      var del = document.createElement('button');
+      del.className = 'btn btn-ghost btn-sm';
+      del.textContent = 'Forget';
+      del.addEventListener('click', function () {
+        SwaraLexicon.forget(e.heard);
+        renderLexicon();
+      });
+      row.appendChild(del);
+      box.appendChild(row);
+    });
   }
 
   function renderEmblemPreview() {
@@ -465,13 +611,8 @@ var App = (function () {
     }
 
     SwaraSpeech.setWisprKey($('set-wispr').value);
-    if (SwaraSpeech.hasWisprKey()) {
-      $('source-pill').textContent = 'Wispr Flow ready';
-      $('source-pill').className = 'pill on';
-    } else {
-      $('source-pill').textContent = 'Browser speech';
-      $('source-pill').className = 'pill';
-    }
+    state.useWispr = $('set-wispr-on').checked && SwaraSpeech.hasWisprKey();
+    applySource();
 
     closeSettings();
     go2(state.view);
@@ -495,6 +636,7 @@ var App = (function () {
       if ($('menu').classList.contains('hidden')) { openMenu(); } else { closeMenu(); }
     });
     $('menu-close').addEventListener('click', closeMenu);
+    $('source-pill').addEventListener('click', openMenu);
     $('menu-backdrop').addEventListener('click', closeMenu);
     $('menu-class-picker').addEventListener('change', function () {
       select(this.value, state.period);
@@ -509,7 +651,28 @@ var App = (function () {
     });
     $('btn-close-settings').addEventListener('click', closeSettings);
     $('btn-save-settings').addEventListener('click', saveSettings);
-    $('set-class').addEventListener('change', fillRoster);
+    $('set-class').addEventListener('change', function () {
+      fillRoster();
+      UI.notice($('roster-note'), 'info', '');
+    });
+
+    $('btn-roster-file').addEventListener('click', function () {
+      $('roster-file').click();
+    });
+
+    $('roster-file').addEventListener('change', function () {
+      var file = this.files && this.files[0];
+      if (!file) { return; }
+      var reader = new FileReader();
+      reader.onload = function (e) {
+        $('set-roster').value = e.target.result;
+        countRoster(file.name);
+      };
+      reader.readAsText(file);
+      this.value = '';
+    });
+
+    $('set-roster').addEventListener('input', function () { countRoster(); });
     $('set-emblem').addEventListener('change', function () {
       loadEmblem(this.files && this.files[0]);
     });
@@ -519,6 +682,42 @@ var App = (function () {
       renderEmblemPreview();
       renderCrest();
     });
+    $('btn-backup').addEventListener('click', function () {
+      var name = 'swaraflow-backup-' +
+                 new Date().toISOString().slice(0, 10) + '.json';
+      UI.download(SwaraData.backup(), name, 'application/json');
+      UI.notice($('backup-note'), 'info',
+        'Saved as <b>' + name + '</b>. Keep it in your email or on a drive.');
+    });
+
+    $('btn-restore').addEventListener('click', function () {
+      $('restore-file').click();
+    });
+
+    $('restore-file').addEventListener('change', function () {
+      var file = this.files && this.files[0];
+      if (!file) { return; }
+      var reader = new FileReader();
+      reader.onload = function (e) {
+        var result = SwaraData.restore(e.target.result);
+        if (!result) {
+          UI.notice($('backup-note'), 'warn',
+            'That is not a SwaraFlow backup file. Nothing was changed.');
+          return;
+        }
+        UI.notice($('backup-note'), 'info',
+          'Restored ' + result.classes + ' classes, ' + result.sessions +
+          ' saved registers' +
+          (result.words ? ' and ' + result.words + ' learned words' : '') +
+          (result.savedOn ? ', from ' + result.savedOn.slice(0, 10) : '') + '.');
+        state.classId = SwaraData.classes()[0].id;
+        renderCrest();
+        renderLexicon();
+      };
+      reader.readAsText(file);
+      this.value = '';
+    });
+
     $('btn-reset').addEventListener('click', function () {
       SwaraData.reset();
       state.classId = SwaraData.classes()[0].id;
@@ -548,7 +747,9 @@ var App = (function () {
     });
 
     renderCrest();
+    applySource();
     checkEnvironment();
+    registerWorker();
     go2('home');
   }
 

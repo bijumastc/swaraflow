@@ -1,13 +1,18 @@
-# One command to run SwaraFlow:
+# SwaraFlow — one command to run the register:
 #
 #   docker compose up
 #
 # Then open http://localhost:8000 in Chrome or Edge and allow the microphone.
+#
+# No .env file is needed and no keys are needed. SwaraFlow is a static page
+# with no server of its own, so it starts and works fully on its own. See
+# .env.example for the one optional service.
 
 services:
   swaraflow:
     build: .
     container_name: swaraflow
     ports:
-      - "8000:80"
+      # Override by setting PORT, or just edit the number on the left.
+      - "${PORT:-8000}:80"
     restart: unless-stopped
