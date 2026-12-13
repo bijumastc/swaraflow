@@ -13,7 +13,7 @@
  * used next time the app is opened. Bump CACHE when the files change.
  */
 
-var CACHE = 'swaraflow-v4';
+var CACHE = 'swaraflow-v6';
 
 var SHELL = [
   './',
