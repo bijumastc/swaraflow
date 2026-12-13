@@ -134,6 +134,26 @@
                      placeholder="12" autocomplete="off"></div>
             <div id="att-note"></div>
             <div class="teach hidden" id="att-teach"></div>
+
+            <!-- The register read the other way round: the app says each name
+                 and waits for an answer. Some teachers call the roll by name,
+                 so the same record can be made either way. -->
+            <div class="callout-bar">
+              <button class="btn btn-sm" id="btn-callout">Let the app call the
+                names</button>
+              <span class="hint" style="margin:0">it reads each name, you answer</span>
+            </div>
+            <div class="callout hidden" id="att-callout">
+              <div class="callout-progress" id="callout-progress"></div>
+              <div class="callout-name" id="callout-name"></div>
+              <div class="btn-row">
+                <button class="btn btn-primary btn-sm" id="callout-present">Present</button>
+                <button class="btn btn-sm" id="callout-absent">Absent</button>
+                <button class="btn btn-ghost btn-sm" id="callout-stop">Stop</button>
+              </div>
+              <div class="hint">Or just say <b>present</b>, <b>absent</b> or
+                <b>late</b> — it moves on by itself.</div>
+            </div>
           </div>
         </div>
 
@@ -463,6 +483,29 @@
     <div class="field">
       <label for="set-class">Class list to edit</label>
       <select id="set-class"></select>
+      <div class="btn-row" style="margin-top:9px">
+        <button class="btn btn-sm" id="btn-add-class">Add a class</button>
+        <button class="btn btn-ghost btn-sm hidden" id="btn-remove-class">Remove
+          this class</button>
+      </div>
+    </div>
+
+    <div class="field hidden" id="add-class-box">
+      <label for="new-programme">New class</label>
+      <input type="text" id="new-programme"
+             placeholder="Programme, e.g. B.Sc Physics">
+      <div class="btn-row" style="margin-top:9px">
+        <input type="number" id="new-semester" min="1" max="10" value="1"
+               placeholder="Sem" style="max-width:88px">
+        <input type="text" id="new-paper" placeholder="Paper (optional)">
+      </div>
+      <div class="hint">Give the programme and the semester. The students go
+        in the box below once the class is made.</div>
+      <div class="btn-row" style="margin-top:9px">
+        <button class="btn btn-primary btn-sm" id="btn-create-class">Create
+          class</button>
+        <button class="btn btn-ghost btn-sm" id="btn-cancel-class">Cancel</button>
+      </div>
     </div>
     <div class="field">
       <label for="set-roster">Students in this class</label>
