@@ -224,7 +224,86 @@ var ModAttendance = (function () {
   /* Called once per completed phrase while the microphone is open. One
      number or several — the handling is the same, which is why calling the
      roll and reading a list both work without a mode switch. */
+  /* ---------- the app calls the names ---------- */
+
+  /* A teacher who calls the register by name wants the opposite flow: the app
+     reads the name, the room answers, the teacher says one word. Same record,
+     same session object — only the direction of the conversation changes. */
+  var callout = { on: false, i: 0 };
+
+  function calloutStart() {
+    var c = cls();
+    if (!c || !c.students.length) { return; }
+    callout.on = true;
+    callout.i = 0;
+    $('att-callout').classList.remove('hidden');
+    $('btn-callout').textContent = 'Stop calling';
+    calloutSay();
+  }
+
+  function calloutStop(spoken) {
+    callout.on = false;
+    $('att-callout').classList.add('hidden');
+    $('btn-callout').textContent = 'Let the app call the names';
+    if (spoken) { UI.speakQueued(spoken); }
+    render();
+  }
+
+  function calloutSay() {
+    var c = cls();
+    if (!c) { return calloutStop(); }
+    if (callout.i >= c.students.length) {
+      return calloutStop('Roll call finished. ' + session.absent.length + ' absent.');
+    }
+    var s = c.students[callout.i];
+    $('callout-progress').textContent =
+      (callout.i + 1) + ' of ' + c.students.length;
+    $('callout-name').textContent = s.roll + '. ' + s.name;
+    UI.speakQueued(s.roll + ', ' + s.name);
+  }
+
+  function calloutAnswer(status) {
+    var c = cls();
+    if (!c || callout.i >= c.students.length) { return; }
+    var roll = c.students[callout.i].roll;
+    if (status === 'absent') { markAbsent([roll]); }
+    else if (status === 'late') { markLate([roll]); }
+    else { markPresent([roll]); }
+    callout.i++;
+    renderList();
+    calloutSay();
+  }
+
+  /* Only the handful of words an answer can be. Anything else is the room
+     talking, and is ignored rather than guessed at. */
+  function calloutHeard(text) {
+    var t = (typeof SwaraLexicon !== 'undefined')
+      ? SwaraLexicon.apply(text) : text;
+    t = ' ' + String(t).toLowerCase().replace(/[^a-zഀ-ൿ ]+/g, ' ') + ' ';
+    function has(words) {
+      for (var i = 0; i < words.length; i++) {
+        if (t.indexOf(' ' + words[i] + ' ') !== -1) { return true; }
+      }
+      return false;
+    }
+    if (has(['stop', 'done', 'finish', 'finished', 'enough'])) {
+      return calloutStop('Stopped.');
+    }
+    if (has(['absent', 'illa', 'ഇല്ല', 'missing', 'no'])) {
+      return calloutAnswer('absent');
+    }
+    if (has(['late', 'vaikki'])) { return calloutAnswer('late'); }
+    if (has(['present', 'here', 'yes', 'hajar', 'athe', 'sheri',
+             'ഹാജർ', 'അതേ'])) {
+      return calloutAnswer('present');
+    }
+    if (has(['again', 'repeat', 'who'])) { return calloutSay(); }
+  }
+
   function handle(text) {
+    /* In call-out mode the grammar is different, so nothing below applies. */
+    if (callout.on) { return calloutHeard(text); }
+
     if (!text || !text.trim()) { return; }
     var id = App.classId();
     var r = SwaraParse.parse(text, {
@@ -451,6 +530,13 @@ var ModAttendance = (function () {
 
     $('att-save').addEventListener('click', save);
     $('att-clear').addEventListener('click', clearSession);
+
+    $('btn-callout').addEventListener('click', function () {
+      if (callout.on) { calloutStop(); } else { calloutStart(); }
+    });
+    $('callout-present').addEventListener('click', function () { calloutAnswer('present'); });
+    $('callout-absent').addEventListener('click', function () { calloutAnswer('absent'); });
+    $('callout-stop').addEventListener('click', function () { calloutStop(); });
     $('att-export').addEventListener('click', function () {
       App.go('export', { shape: 'session-column' });
     });
